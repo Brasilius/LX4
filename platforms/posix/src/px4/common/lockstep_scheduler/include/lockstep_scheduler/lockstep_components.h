@@ -78,6 +78,15 @@ public:
 	void workqueue_idle();
 	void wait_for_workqueues_idle();
 
+	/**
+	 * Deterministic mode synchronous 1:1 Logger step handshake so Logger snapshots
+	 * every tick after workqueues quiesce (zero dropped/coalesced ULog samples even
+	 * on slow CPUs or under heavy CPU contention).
+	 */
+	bool logger_wait(uint32_t timeout_ms);
+	void logger_step();
+	void logger_unregister();
+
 private:
 	void release_waiter();
 
@@ -91,4 +100,11 @@ private:
 	std::mutex _wq_mutex;
 	std::condition_variable _wq_cv;
 	int _active_workqueues{0};
+
+	std::mutex _logger_mutex;
+	std::condition_variable _logger_cv;
+	bool _logger_registered{false};
+	bool _logger_waiting{false};
+	bool _logger_trigger{false};
+	bool _logger_shutdown{false};
 };

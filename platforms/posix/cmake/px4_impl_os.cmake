@@ -257,6 +257,16 @@ function(px4_os_add_flags)
 
 	if ("${PX4_BOARD}" MATCHES "sitl")
 
+		# Strict IEEE-754 floating-point semantics for cross-ISA (x86_64 <-> arm64) bit-exact SITL:
+		# disable FMA contraction (arm64 GCC defaults to -ffp-contract=fast), reciprocal-math
+		# approximations (overrides -freciprocal-math from px4_add_common_flags), and implicit sincos folding.
+		add_compile_options(
+			-ffp-contract=off
+			-fno-reciprocal-math
+			-fno-fast-math
+			-fno-builtin-sincos
+		)
+
 		if(UNIX AND APPLE)
 			add_definitions(-D__PX4_DARWIN)
 
