@@ -151,6 +151,13 @@ if [[ "${#EXTRA_BRIDGE_ARGS[@]}" -gt 0 ]]; then
 	BRIDGE_ARGS+=("${EXTRA_BRIDGE_ARGS[@]}")
 fi
 
+# Preload correctly-rounded CORE-MATH libm override when installed so libstdc++ / JSBSim / PX4
+# all execute bit-identical transcendentals across x86_64 and arm64.
+COREMATH_SO="/usr/local/lib/libcoremath_override.so"
+if [[ -f "${COREMATH_SO}" ]]; then
+	export LD_PRELOAD="${COREMATH_SO}${LD_PRELOAD:+:${LD_PRELOAD}}"
+fi
+
 # Start JSBSim bridge first so TCP 4560 is listening before PX4 connects
 "${BRIDGE_BIN}" "${BRIDGE_ARGS[@]}" > "${OUTPUT_DIR}/bridge.log" 2>&1 &
 BRIDGE_PID=$!

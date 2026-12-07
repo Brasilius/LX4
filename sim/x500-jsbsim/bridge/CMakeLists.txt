@@ -5,13 +5,20 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Strict IEEE-754 floating-point flags for bit-exact determinism
+# Strict IEEE-754 floating-point flags for cross-ISA (x86_64 <-> arm64) bit-exact determinism
 add_compile_options(
 	-O2
 	-fno-fast-math
 	-ffp-contract=off
+	-fno-reciprocal-math
+	-fno-builtin-sincos
 	-Wall
 	-Wextra
+)
+
+find_library(COREMATH_OVERRIDE_LIB
+	NAMES coremath_override
+	PATHS /usr/local/lib /usr/lib
 )
 
 set(PX4_BUILD_DIR "" CACHE PATH "Path to PX4-Autopilot build/px4_sitl_default directory (contains mavlink headers)")
@@ -88,6 +95,10 @@ target_link_libraries(bridge_core PUBLIC
 	nlohmann_json::nlohmann_json
 	Threads::Threads
 )
+if(COREMATH_OVERRIDE_LIB)
+	message(STATUS "Linking bridge_core against CORE-MATH override: ${COREMATH_OVERRIDE_LIB}")
+	target_link_libraries(bridge_core PUBLIC -Wl,--no-as-needed ${COREMATH_OVERRIDE_LIB})
+endif()
 
 add_executable(jsbsim_px4_bridge
 	src/main.cpp

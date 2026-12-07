@@ -4,6 +4,7 @@ FROM ubuntu:22.04
 
 ARG DEBIAN_FRONTEND=noninteractive
 ARG JSBSIM_VERSION=v1.2.1
+ARG COREMATH_COMMIT=e2e6db2d8dcbef1d586b0c7f10935822d0958d3e
 
 ENV TZ=UTC \
     LANG=C.UTF-8 \
@@ -84,7 +85,13 @@ RUN python3 -m pip install --no-cache-dir \
     "toml>=0.9" \
     "wheel>=0.31.1"
 
-# 3. Build pinned JSBSim from source with strict IEEE-754 floating-point flags
+# 3. Build pinned INRIA CORE-MATH correctly-rounded libm override for x86_64 <-> arm64 bit-exactness
+COPY coremath_override.c build_coremath.sh /tmp/coremath_scripts/
+RUN chmod +x /tmp/coremath_scripts/build_coremath.sh \
+    && /tmp/coremath_scripts/build_coremath.sh "${COREMATH_COMMIT}" \
+    && rm -rf /tmp/coremath_scripts
+
+# 4. Build pinned JSBSim from source with strict IEEE-754 floating-point flags + CORE-MATH libm
 RUN git clone --depth 1 --branch "${JSBSIM_VERSION}" https://github.com/JSBSim-Team/jsbsim.git /tmp/jsbsim \
     && cmake -S /tmp/jsbsim -B /tmp/jsbsim/build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
@@ -92,8 +99,9 @@ RUN git clone --depth 1 --branch "${JSBSIM_VERSION}" https://github.com/JSBSim-T
         -DBUILD_PYTHON_MODULE=OFF \
         -DBUILD_DOCS=OFF \
         -DCMAKE_INSTALL_PREFIX=/usr/local \
-        -DCMAKE_CXX_FLAGS="-O2 -fno-fast-math -ffp-contract=off" \
-        -DCMAKE_C_FLAGS="-O2 -fno-fast-math -ffp-contract=off" \
+        -DCMAKE_CXX_FLAGS="-O2 -fno-fast-math -ffp-contract=off -fno-reciprocal-math -fno-builtin-sincos" \
+        -DCMAKE_C_FLAGS="-O2 -fno-fast-math -ffp-contract=off -fno-reciprocal-math -fno-builtin-sincos" \
+        -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--no-as-needed -L/usr/local/lib -lcoremath_override" \
     && cmake --build /tmp/jsbsim/build --parallel \
     && cmake --install /tmp/jsbsim/build \
     && ldconfig \
