@@ -35,6 +35,8 @@
 
 #include <cstdint>
 #include <atomic>
+#include <condition_variable>
+#include <mutex>
 
 #include <px4_platform_common/sem.h>
 
@@ -68,6 +70,14 @@ public:
 	 */
 	void wait_for_components();
 
+	/**
+	 * Deterministic mode work-queue quiescence tracking (separate from persistent
+	 * lockstep components so empty queues never bank spurious semaphore posts).
+	 */
+	void workqueue_busy();
+	void workqueue_idle();
+	void wait_for_workqueues_idle();
+
 private:
 	void release_waiter();
 
@@ -77,4 +87,8 @@ private:
 
 	std::atomic_int _components_used_bitset{0};
 	std::atomic_int _components_progress_bitset{0};
+
+	std::mutex _wq_mutex;
+	std::condition_variable _wq_cv;
+	int _active_workqueues{0};
 };

@@ -783,7 +783,7 @@ void Logger::run()
 				/* if this topic has been updated, copy the new data into the message buffer
 				 * and write a message to the log
 				 */
-				const bool try_to_subscribe = (sub_idx == next_subscribe_topic_index);
+				const bool try_to_subscribe = px4_lockstep_is_deterministic() || (sub_idx == next_subscribe_topic_index);
 
 				if (copy_if_updated(sub_idx, _msg_buffer + sizeof(ulog_message_data_s), try_to_subscribe)) {
 					// each message consists of a header followed by an orb data object
@@ -951,6 +951,10 @@ void Logger::run()
 					// need to to an orb_copy so that the next poll will not return immediately
 					orb_copy(_polling_topic_meta, polling_topic_sub, _msg_buffer);
 				}
+			}
+
+			if (px4_lockstep_is_deterministic()) {
+				px4_lockstep_wait_for_workqueues();
 			}
 
 		} else {

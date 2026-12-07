@@ -135,3 +135,28 @@ void LockstepComponents::wait_for_components()
 
 	while (px4_sem_wait(&_components_sem) != 0) {}
 }
+
+void LockstepComponents::workqueue_busy()
+{
+	std::lock_guard<std::mutex> lock(_wq_mutex);
+	++_active_workqueues;
+}
+
+void LockstepComponents::workqueue_idle()
+{
+	std::lock_guard<std::mutex> lock(_wq_mutex);
+
+	if (_active_workqueues > 0) {
+		--_active_workqueues;
+	}
+
+	if (_active_workqueues == 0) {
+		_wq_cv.notify_all();
+	}
+}
+
+void LockstepComponents::wait_for_workqueues_idle()
+{
+	std::unique_lock<std::mutex> lock(_wq_mutex);
+	_wq_cv.wait(lock, [this]() { return _active_workqueues == 0; });
+}

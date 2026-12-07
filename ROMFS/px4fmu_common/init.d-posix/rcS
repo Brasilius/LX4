@@ -256,13 +256,18 @@ done
 
 dataman start
 
-# only start the simulator if not in replay mode, as both control the lockstep time
-if ! replay tryapplyparams
+# only start the simulator if not in replay mode, as both control the lockstep time.
+# In deterministic mode (PX4_SIM_DETERMINISTIC=1), defer simulator startup until all
+# modules (sensors, commander, controllers, ekf2, logger) have initialized at t=0.
+if ! replay tryapplyparams && [ "$PX4_SIM_DETERMINISTIC" != "1" ]
 then
 	. px4-rc.simulator
 fi
 
-load_mon start
+if [ "$PX4_SIM_DETERMINISTIC" != "1" ]
+then
+	load_mon start
+fi
 
 if param compare SYS_FAILURE_EN 1
 then
@@ -276,7 +281,10 @@ fi
 
 system_power_simulator start
 
-tone_alarm start
+if [ "$PX4_SIM_DETERMINISTIC" != "1" ]
+then
+	tone_alarm start
+fi
 rc_update start
 manual_control start
 sensors start
@@ -296,7 +304,13 @@ navigator start
 
 # ROS 2 middleware: PX4_ROS2_MIDDLEWARE (uxrce_dds, zenoh or none) overrides
 # ZENOH_ENABLE. uXRCE-DDS runs unless Zenoh is enabled or none is selected.
-ros2_middleware=uxrce_dds
+# Deterministic SITL defaults to none unless explicitly requested.
+if [ "$PX4_SIM_DETERMINISTIC" = "1" ] && [ -z "$PX4_ROS2_MIDDLEWARE" ]
+then
+	ros2_middleware=none
+else
+	ros2_middleware=uxrce_dds
+fi
 case "$PX4_ROS2_MIDDLEWARE" in
 	"")
 		;;
@@ -370,7 +384,12 @@ fi
 # the modules above own one.
 if param compare -s EKF2_EN 1
 then
-	ekf2 start &
+	if [ "$PX4_SIM_DETERMINISTIC" = "1" ] && param compare -s SENS_IMU_MODE 1
+	then
+		ekf2 start
+	else
+		ekf2 start &
+	fi
 fi
 
 if param compare -s LPE_EN 1
@@ -393,4 +412,14 @@ fi
 . ${R}etc/init.d/rc.logging
 
 mavlink boot_complete
+if [ "$PX4_SIM_DETERMINISTIC" = "1" ]
+then
+	if ! replay tryapplyparams
+	then
+		# Wait at t=0 for async module threads (logger file open, commander init)
+		# to reach their initial wait state before connecting to the simulator.
+		sleep 0.1
+		. px4-rc.simulator
+	fi
+fi
 replay trystart

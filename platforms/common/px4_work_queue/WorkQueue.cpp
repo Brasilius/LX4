@@ -139,7 +139,13 @@ void WorkQueue::Add(WorkItem *item)
 #if defined(ENABLE_LOCKSTEP_SCHEDULER)
 
 	if (_lockstep_component == -1) {
-		_lockstep_component = px4_lockstep_register_component();
+		if (px4_lockstep_is_deterministic()) {
+			px4_lockstep_workqueue_busy();
+			_lockstep_component = 1;
+
+		} else {
+			_lockstep_component = px4_lockstep_register_component();
+		}
 	}
 
 #endif // ENABLE_LOCKSTEP_SCHEDULER
@@ -217,8 +223,14 @@ void WorkQueue::Run()
 
 #if defined(ENABLE_LOCKSTEP_SCHEDULER)
 
-		if (_q.empty()) {
-			px4_lockstep_unregister_component(_lockstep_component);
+		if (_q.empty() && _lockstep_component != -1) {
+			if (px4_lockstep_is_deterministic()) {
+				px4_lockstep_workqueue_idle();
+
+			} else {
+				px4_lockstep_unregister_component(_lockstep_component);
+			}
+
 			_lockstep_component = -1;
 		}
 

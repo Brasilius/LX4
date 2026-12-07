@@ -243,12 +243,22 @@ __EXPORT extern int px4_lockstep_register_component(void);
 __EXPORT extern void px4_lockstep_unregister_component(int component);
 __EXPORT extern void px4_lockstep_progress(int component);
 __EXPORT extern void px4_lockstep_wait_for_components(void);
+__EXPORT extern bool px4_lockstep_is_deterministic(void);
+__EXPORT extern void px4_lockstep_workqueue_busy(void);
+__EXPORT extern void px4_lockstep_workqueue_idle(void);
+__EXPORT extern void px4_lockstep_wait_for_workqueues(void);
+__EXPORT extern bool px4_lockstep_usleep_tracked(useconds_t usec);
 
 #else
 static inline int px4_lockstep_register_component(void) { return 0; }
 static inline void px4_lockstep_unregister_component(int component) { (void)component; }
 static inline void px4_lockstep_progress(int component) {(void)component; }
 static inline void px4_lockstep_wait_for_components(void) { }
+static inline bool px4_lockstep_is_deterministic(void) { return false; }
+static inline void px4_lockstep_workqueue_busy(void) { }
+static inline void px4_lockstep_workqueue_idle(void) { }
+static inline void px4_lockstep_wait_for_workqueues(void) { }
+static inline bool px4_lockstep_usleep_tracked(useconds_t usec) { (void)usec; return false; }
 #endif /* defined(ENABLE_LOCKSTEP_SCHEDULER) */
 
 

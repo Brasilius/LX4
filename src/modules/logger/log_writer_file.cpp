@@ -67,7 +67,7 @@ LogWriterFile::LogWriterFile(size_t buffer_size)
 	//needs to be larger than the minimum write chunk (300 is somewhat arbitrary)
 	{
 		buffer_size,
-		_min_write_chunk + 300,
+		px4_lockstep_is_deterministic() ? 1 : (_min_write_chunk + 300),
 		perf_alloc(PC_ELAPSED, "logger_sd_write"), perf_alloc(PC_ELAPSED, "logger_sd_fsync")},
 
 	{
@@ -374,8 +374,8 @@ void LogWriterFile::run()
 				poll_count = 0;
 			}
 
-			constexpr size_t min_available[(int)LogType::Count] = {
-				_min_write_chunk,
+			const size_t min_available[(int)LogType::Count] = {
+				px4_lockstep_is_deterministic() ? 1 : _min_write_chunk,
 				1 // For the mission log, write as soon as there is data available
 			};
 
@@ -493,7 +493,11 @@ void LogWriterFile::run()
 			 * not an issue because notify() is called regularly.
 			 * If the logger was switched off in the meantime, do not wait for data, instead run this loop
 			 * once more to write remaining data and close the file. */
-			if (_buffers[0]._should_run.load() || _buffers[1]._should_run.load()) {
+			const bool has_pending = px4_lockstep_is_deterministic()
+						 && ((_buffers[0].fd() >= 0 && _buffers[0].count() > 0)
+						     || (_buffers[1].fd() >= 0 && _buffers[1].count() > 0));
+
+			if (!has_pending && (_buffers[0]._should_run.load() || _buffers[1]._should_run.load())) {
 				pthread_cond_wait(&_cv, &_mtx);
 			}
 		}

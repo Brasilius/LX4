@@ -97,6 +97,11 @@ void LockstepScheduler::set_absolute_time(uint64_t time_us)
 			if (timed_wait->time_us <= time_us &&
 			    !timed_wait->timeout) {
 				timed_wait->timeout = true;
+
+				if (timed_wait->track_quiescence) {
+					_components.workqueue_busy();
+				}
+
 				timed_wait->signal_next = to_signal_head;
 				to_signal_head = timed_wait;
 			}
@@ -127,7 +132,8 @@ void LockstepScheduler::set_absolute_time(uint64_t time_us)
 	}
 }
 
-int LockstepScheduler::cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *lock, uint64_t time_us)
+int LockstepScheduler::cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *lock, uint64_t time_us,
+				      bool track_quiescence)
 {
 	// A TimedWait object might still be in timed_waits_ after we return, so its lifetime needs to be
 	// longer. And using thread_local is more efficient than malloc.
@@ -137,6 +143,10 @@ int LockstepScheduler::cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *loc
 
 		// The time has already passed.
 		if (time_us <= _time_us) {
+			if (track_quiescence) {
+				_components.workqueue_busy();
+			}
+
 			return ETIMEDOUT;
 		}
 
@@ -145,6 +155,7 @@ int LockstepScheduler::cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *loc
 		timed_wait.passed_lock = lock;
 		timed_wait.timeout = false;
 		timed_wait.done = false;
+		timed_wait.track_quiescence = track_quiescence;
 
 		// Add to linked list if not removed yet (otherwise just re-use the object)
 		if (timed_wait.removed) {
@@ -195,14 +206,14 @@ int LockstepScheduler::cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *loc
 	return result;
 }
 
-int LockstepScheduler::usleep_until(uint64_t time_us)
+int LockstepScheduler::usleep_until(uint64_t time_us, bool track_quiescence)
 {
 	pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 	pthread_cond_t cond = PTHREAD_COND_INITIALIZER;
 
 	pthread_mutex_lock(&lock);
 
-	int result = cond_timedwait(&cond, &lock, time_us);
+	int result = cond_timedwait(&cond, &lock, time_us, track_quiescence);
 
 	if (result == ETIMEDOUT) {
 		// This is expected because we never notified to the condition.

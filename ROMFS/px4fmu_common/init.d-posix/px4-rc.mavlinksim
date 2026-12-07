@@ -1,10 +1,10 @@
 #!/bin/sh
 # shellcheck disable=SC2154
 
-# EKF2 specifics. X-Plane targets tune these in their airframe files because
-# the bridge sensor timing and IMU topology differ from the classic mavlink
-# simulator defaults.
-if [ "$PX4_SIMULATOR" != "xplane" ]; then
+# EKF2 specifics. X-Plane, JSBSim, and deterministic SITL airframes tune these
+# in their airframe files because sensor timing and IMU topology differ from the
+# classic mavlink simulator defaults.
+if [ "$PX4_SIMULATOR" != "xplane" ] && [ "$PX4_SIMULATOR" != "jsbsim" ] && [ "$PX4_SIM_DETERMINISTIC" != "1" ]; then
 	param set-default SENS_GNSS0_DELAY 10
 	param set-default SENS_GNSS1_DELAY 10
 	param set-default EKF2_MULTI_IMU 3

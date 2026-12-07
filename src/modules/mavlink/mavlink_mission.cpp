@@ -193,7 +193,8 @@ MavlinkMissionManager::update_active_mission_locked(dm_item_t mission_dataman_id
 	_current_seq = seq;
 
 	mission_s mission{};
-	mission.timestamp = hrt_absolute_time();
+	const hrt_abstime now = hrt_absolute_time();
+	mission.timestamp = (now == 0 && px4_lockstep_is_deterministic()) ? 1 : now;
 	mission.mission_dataman_id = mission_dataman_id;
 	mission.fence_dataman_id = _fence_dataman_id;
 	mission.safepoint_dataman_id = _safepoint_dataman_id;

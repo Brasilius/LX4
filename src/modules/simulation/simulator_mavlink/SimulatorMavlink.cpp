@@ -52,6 +52,7 @@
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <pthread.h>
+#include <signal.h>
 #include <sys/socket.h>
 #include <termios.h>
 
@@ -201,6 +202,25 @@ void SimulatorMavlink::update_sensors(const hrt_abstime &time, const mavlink_hil
 		}
 	}
 
+	// In deterministic mode, publish auxiliary sensors (mag/baro/diff_press) first and let
+	// their work queues (VehicleMagnetometer, VehicleAirData, GNSS) drain before publishing
+	// accel/gyro so EKF2 observes a race-free sensor snapshot on every tick.
+	if (px4_lockstep_is_deterministic()) {
+		if ((sensors.fields_updated & SensorSource::MAG) == SensorSource::MAG) {
+			if (sensors.id < MAG_COUNT_MAX) {
+				_px4_mag[sensors.id].set_temperature(_sensors_temperature);
+				_px4_mag[sensors.id].update(time, sensors.xmag, sensors.ymag, sensors.zmag);
+			}
+		}
+
+		if ((sensors.fields_updated & SensorSource::BARO) == SensorSource::BARO) {
+			if (sensors.id < BARO_COUNT_MAX) {
+				_px4_baro[sensors.id].set_temperature(sensors.temperature);
+				_px4_baro[sensors.id].update(time, sensors.abs_pressure * 100.f); // hPa to Pa
+			}
+		}
+	}
+
 	// accel
 	if ((sensors.fields_updated & SensorSource::ACCEL) == SensorSource::ACCEL) {
 		if (sensors.id >= ACCEL_COUNT_MAX) {
@@ -268,7 +288,7 @@ void SimulatorMavlink::update_sensors(const hrt_abstime &time, const mavlink_hil
 	}
 
 	// magnetometer
-	if ((sensors.fields_updated & SensorSource::MAG) == SensorSource::MAG) {
+	if (!px4_lockstep_is_deterministic() && (sensors.fields_updated & SensorSource::MAG) == SensorSource::MAG) {
 		if (sensors.id >= MAG_COUNT_MAX) {
 			PX4_ERR("Number of simulated magnetometer %d out of range. Max: %d", sensors.id, MAG_COUNT_MAX);
 			return;
@@ -279,7 +299,7 @@ void SimulatorMavlink::update_sensors(const hrt_abstime &time, const mavlink_hil
 	}
 
 	// baro
-	if ((sensors.fields_updated & SensorSource::BARO) == SensorSource::BARO) {
+	if (!px4_lockstep_is_deterministic() && (sensors.fields_updated & SensorSource::BARO) == SensorSource::BARO) {
 		if (sensors.id >= BARO_COUNT_MAX) {
 			PX4_ERR("Number of simulated barometer %d out of range. Max: %d", sensors.id, BARO_COUNT_MAX);
 			return;
@@ -368,14 +388,41 @@ void SimulatorMavlink::handle_message(const mavlink_message_t *msg)
 		handle_message_hil_state_quaternion(msg);
 		break;
 
-	case MAVLINK_MSG_ID_RAW_RPM:
-		mavlink_raw_rpm_t rpm_mavlink;
-		mavlink_msg_raw_rpm_decode(msg, &rpm_mavlink);
-		rpm_s rpm_uorb{};
-		rpm_uorb.timestamp = hrt_absolute_time();
-		rpm_uorb.rpm_estimate = rpm_mavlink.frequency;
-		_rpm_pub.publish(rpm_uorb);
-		break;
+	case MAVLINK_MSG_ID_RAW_RPM: {
+			mavlink_raw_rpm_t rpm_mavlink;
+			mavlink_msg_raw_rpm_decode(msg, &rpm_mavlink);
+			rpm_s rpm_uorb{};
+			rpm_uorb.timestamp = hrt_absolute_time();
+			rpm_uorb.rpm_estimate = rpm_mavlink.frequency;
+			_rpm_pub.publish(rpm_uorb);
+			break;
+		}
+
+	case MAVLINK_MSG_ID_COMMAND_LONG: {
+			if (px4_lockstep_is_deterministic()) {
+				mavlink_command_long_t cmd{};
+				mavlink_msg_command_long_decode(msg, &cmd);
+				vehicle_command_s vcmd{};
+				vcmd.timestamp = hrt_absolute_time();
+				vcmd.param1 = cmd.param1;
+				vcmd.param2 = cmd.param2;
+				vcmd.param3 = cmd.param3;
+				vcmd.param4 = cmd.param4;
+				vcmd.param5 = static_cast<double>(cmd.param5);
+				vcmd.param6 = static_cast<double>(cmd.param6);
+				vcmd.param7 = cmd.param7;
+				vcmd.command = cmd.command;
+				vcmd.target_system = cmd.target_system;
+				vcmd.target_component = cmd.target_component;
+				vcmd.source_system = msg->sysid;
+				vcmd.source_component = msg->compid;
+				vcmd.confirmation = cmd.confirmation;
+				vcmd.from_external = true;
+				_vehicle_command_pub.publish(vcmd);
+			}
+
+			break;
+		}
 	}
 }
 
@@ -488,6 +535,12 @@ void SimulatorMavlink::handle_message_hil_sensor(const mavlink_message_t *msg)
 		abstime_to_ts(&ts, imu.time_usec);
 
 		px4_clock_settime(CLOCK_MONOTONIC, &ts);
+
+		if (px4_lockstep_is_deterministic()) {
+			// Wait for any tracked periodic tasks woken at imu.time_usec (e.g. commander)
+			// to finish before publishing sensors into the single FIFO work queue.
+			px4_lockstep_wait_for_workqueues();
+		}
 	}
 
 	hrt_abstime now_us = hrt_absolute_time();
@@ -512,6 +565,10 @@ void SimulatorMavlink::handle_message_hil_sensor(const mavlink_message_t *msg)
 
 		if (!_has_initialized.load()) {
 			_has_initialized.store(true);
+		}
+
+		if (px4_lockstep_is_deterministic()) {
+			px4_lockstep_wait_for_workqueues();
 		}
 
 #endif
@@ -1225,6 +1282,18 @@ void SimulatorMavlink::send()
 	// Only subscribe to the first actuator_outputs to fill a single HIL_ACTUATOR_CONTROLS.
 	_actuator_outputs_sub = orb_subscribe_multi(ORB_ID(actuator_outputs_sim), 0);
 
+	if (px4_lockstep_is_deterministic()) {
+		// Ensure all t=0 startup work items have finished and drain any pre-sim
+		// actuator_outputs_sim publication so lockstep always engages on the exact same tick.
+		px4_lockstep_wait_for_workqueues();
+		bool updated = false;
+		orb_check(_actuator_outputs_sub, &updated);
+
+		if (updated) {
+			orb_copy(ORB_ID(actuator_outputs), _actuator_outputs_sub, &_actuator_outputs);
+		}
+	}
+
 	// Before starting, we ought to send a heartbeat to initiate the SITL
 	// simulator to start sending sensor data which will set the time and
 	// get everything rolling.
@@ -1259,6 +1328,10 @@ void SimulatorMavlink::send()
 
 			// Wait for other modules, such as logger or ekf2
 			px4_lockstep_wait_for_components();
+
+			if (px4_lockstep_is_deterministic()) {
+				px4_lockstep_wait_for_workqueues();
+			}
 
 			send_controls();
 		}
@@ -1440,6 +1513,15 @@ void SimulatorMavlink::run()
 						handle_message(&msg);
 					}
 				}
+
+			} else if (len == 0 && _ip == InternetProtocol::TCP && px4_lockstep_is_deterministic()) {
+				// Simulator bridge closed TCP cleanly at end of deterministic run.
+				// Keep lockstep time frozen so no extra samples are generated while
+				// LogWriterFile (minimum_write_chunk=1) finishes flushing the last tick,
+				// then trigger clean PX4 shutdown.
+				system_usleep(100000);
+				::kill(::getpid(), SIGINT);
+				break;
 			}
 		}
 	}

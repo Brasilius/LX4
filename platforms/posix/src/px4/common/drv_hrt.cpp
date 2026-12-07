@@ -46,6 +46,7 @@
 #include <drivers/drv_hrt.h>
 
 #include <semaphore.h>
+#include <stdlib.h>
 #include <time.h>
 #include <string.h>
 #include <errno.h>
@@ -59,6 +60,36 @@
 #if defined(ENABLE_LOCKSTEP_SCHEDULER)
 #include <lockstep_scheduler/lockstep_scheduler.h>
 static LockstepScheduler lockstep_scheduler {true};
+
+static bool is_deterministic_sim()
+{
+	static const bool enabled = []() {
+		const char *env = getenv("PX4_SIM_DETERMINISTIC");
+		return (env != nullptr) && (strcmp(env, "1") == 0);
+	}();
+	return enabled;
+}
+
+static uint64_t deterministic_utc_epoch_us()
+{
+	static const uint64_t epoch_us = []() {
+		// Default fixed epoch: 2026-01-01T00:00:00Z in microseconds
+		uint64_t val = 1767225600ULL * 1000000ULL;
+		const char *env = getenv("PX4_SIM_UTC_EPOCH_US");
+
+		if (env != nullptr && env[0] != '\0') {
+			char *end = nullptr;
+			const unsigned long long parsed = strtoull(env, &end, 10);
+
+			if (end != env && *end == '\0') {
+				val = static_cast<uint64_t>(parsed);
+			}
+		}
+
+		return val;
+	}();
+	return epoch_us;
+}
 #endif
 
 // Intervals in usec
@@ -475,6 +506,11 @@ int px4_clock_gettime(clockid_t clk_id, struct timespec *tp)
 		return 0;
 	}
 
+	if (clk_id == CLOCK_REALTIME && is_deterministic_sim()) {
+		abstime_to_ts(tp, deterministic_utc_epoch_us() + lockstep_scheduler.get_absolute_time());
+		return 0;
+	}
+
 #endif // defined(ENABLE_LOCKSTEP_SCHEDULER)
 
 	int rv = system_clock_gettime(clk_id, tp);
@@ -497,6 +533,10 @@ int px4_clock_gettime(clockid_t clk_id, struct timespec *tp)
 int px4_clock_settime(clockid_t clk_id, const struct timespec *ts)
 {
 	if (clk_id == CLOCK_REALTIME) {
+		if (is_deterministic_sim()) {
+			return 0;
+		}
+
 		return system_clock_settime(clk_id, ts);
 
 	} else {
@@ -555,5 +595,38 @@ void px4_lockstep_progress(int component)
 void px4_lockstep_wait_for_components()
 {
 	lockstep_scheduler.components().wait_for_components();
+}
+
+bool px4_lockstep_is_deterministic()
+{
+	return is_deterministic_sim();
+}
+
+void px4_lockstep_workqueue_busy()
+{
+	lockstep_scheduler.components().workqueue_busy();
+}
+
+void px4_lockstep_workqueue_idle()
+{
+	lockstep_scheduler.components().workqueue_idle();
+}
+
+void px4_lockstep_wait_for_workqueues()
+{
+	lockstep_scheduler.components().wait_for_workqueues_idle();
+}
+
+bool px4_lockstep_usleep_tracked(useconds_t usec)
+{
+	const uint64_t now = lockstep_scheduler.get_absolute_time();
+
+	if (now == 0) {
+		system_usleep(usec);
+		return false;
+	}
+
+	lockstep_scheduler.usleep_until(now + usec, true);
+	return true;
 }
 #endif

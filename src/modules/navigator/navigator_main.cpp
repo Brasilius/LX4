@@ -271,13 +271,40 @@ void Navigator::run()
 	static constexpr hrt_abstime kNavigatorUpdatePeriod{50_ms};
 	orb_set_interval(_local_pos_sub, static_cast<unsigned>(kNavigatorUpdatePeriod / 1_ms));
 
+	bool deterministic_tracked_busy = false;
+	bool deterministic_first_sleep = true;
+
 	while (!should_exit()) {
 
 		// Poll Dataman only while the full-mission cache has a pending read.
 		fds[3].fd = _mission_route_cache.fullMissionResponseSubscription();
 
-		/* wait for up to 1000ms for data */
-		int pret = px4_poll(&fds[0], (sizeof(fds) / sizeof(fds[0])), 1000);
+		int pret = 0;
+
+		if (px4_lockstep_is_deterministic()) {
+			if (deterministic_tracked_busy) {
+				px4_lockstep_workqueue_idle();
+				deterministic_tracked_busy = false;
+			}
+
+			// Phase-offset 4 ms then 24 ms (6 ticks @ 250 Hz) so Navigator runs on
+			// k == 1 (mod 3) ticks, strictly disjoint from Commander (10 ms -> 3 ticks).
+			const useconds_t sleep_us = deterministic_first_sleep ? 4000 : 24000;
+			deterministic_first_sleep = false;
+			deterministic_tracked_busy = px4_lockstep_usleep_tracked(sleep_us);
+
+			for (size_t i = 0; i < 3; ++i) {
+				bool updated = false;
+				orb_check(fds[i].fd, &updated);
+				fds[i].revents = updated ? POLLIN : 0;
+			}
+
+			pret = 1;
+
+		} else {
+			/* wait for up to 1000ms for data */
+			pret = px4_poll(&fds[0], (sizeof(fds) / sizeof(fds[0])), 1000);
+		}
 
 		if (pret == 0) {
 			/* Let the loop run anyway, don't do `continue` here. */
@@ -1252,6 +1279,10 @@ void Navigator::run()
 #endif // CONFIG_NAVIGATOR_GEOFENCE_AVOIDANCE
 
 		perf_end(_loop_perf);
+	}
+
+	if (deterministic_tracked_busy) {
+		px4_lockstep_workqueue_idle();
 	}
 }
 

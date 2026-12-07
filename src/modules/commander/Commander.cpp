@@ -2063,6 +2063,8 @@ void Commander::run()
 
 	arm_auth_init(&_mavlink_log_pub, &_vehicle_status.system_id);
 
+	bool deterministic_tracked_busy = false;
+
 	while (!should_exit()) {
 
 		perf_begin(_loop_perf);
@@ -2240,8 +2242,22 @@ void Commander::run()
 		// worker threads for CPU. Otherwise, sleep only when idle.
 		if (_vehicle_status.calibration_enabled
 		    || (!_vehicle_command_sub.updated() && !_action_request_sub.updated())) {
-			px4_usleep(COMMANDER_MONITORING_INTERVAL);
+			if (px4_lockstep_is_deterministic()) {
+				if (deterministic_tracked_busy) {
+					px4_lockstep_workqueue_idle();
+					deterministic_tracked_busy = false;
+				}
+
+				deterministic_tracked_busy = px4_lockstep_usleep_tracked(COMMANDER_MONITORING_INTERVAL);
+
+			} else {
+				px4_usleep(COMMANDER_MONITORING_INTERVAL);
+			}
 		}
+	}
+
+	if (deterministic_tracked_busy) {
+		px4_lockstep_workqueue_idle();
 	}
 
 	rgbled_set_color_and_mode(led_control_s::COLOR_WHITE, led_control_s::MODE_OFF);

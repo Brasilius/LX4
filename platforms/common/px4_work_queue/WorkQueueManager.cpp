@@ -113,14 +113,22 @@ WorkQueueFindOrCreate(const wq_config_t &new_wq)
 		return nullptr;
 	}
 
+#if defined(ENABLE_LOCKSTEP_SCHEDULER)
+	// In deterministic SITL mode, funnel all WorkItems onto a single FIFO WorkQueue
+	// thread (INS0 has the largest stack) to eliminate cross-queue scheduling races.
+	const wq_config_t &effective_wq = px4_lockstep_is_deterministic() ? wq_configurations::INS0 : new_wq;
+#else
+	const wq_config_t &effective_wq = new_wq;
+#endif
+
 	// search list for existing work queue
-	WorkQueue *wq = FindWorkQueueByName(new_wq.name);
+	WorkQueue *wq = FindWorkQueueByName(effective_wq.name);
 
 	// create work queue if it doesn't already exist
 	if (wq == nullptr) {
 		// add WQ config to list
 		//  main thread wakes up, creates the thread
-		_wq_manager_create_queue->push(&new_wq);
+		_wq_manager_create_queue->push(&effective_wq);
 
 		// we wait until new wq is created, then return
 		uint64_t t = 0;
@@ -130,11 +138,11 @@ WorkQueueFindOrCreate(const wq_config_t &new_wq)
 			t += 1_ms;
 			px4_usleep(1_ms);
 
-			wq = FindWorkQueueByName(new_wq.name);
+			wq = FindWorkQueueByName(effective_wq.name);
 		}
 
 		if (wq == nullptr) {
-			PX4_ERR("failed to create %s", new_wq.name);
+			PX4_ERR("failed to create %s", effective_wq.name);
 		}
 	}
 
