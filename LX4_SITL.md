@@ -1,6 +1,6 @@
 # LX4 — Portable Deterministic PX4 + JSBSim SITL (Holybro X500 V2)
 
-**LX4** is a fork of `PX4/PX4-Autopilot` adding opt-in **bit-exact deterministic SITL** (`PX4_SIM_DETERMINISTIC=1`) paired with a self-contained **Holybro X500 V2 JSBSim + FlightGear** simulation suite in [`sim/x500-jsbsim/`](sim/x500-jsbsim/).
+**LX4** is a fork of `PX4/PX4-Autopilot` adding opt-in **cross-ISA (x86_64 ↔ ARM64) bit-exact deterministic SITL** (`PX4_SIM_DETERMINISTIC=1`, strict IEEE-754 FP + INRIA `CORE-MATH` `libm` override + tracked HRT/WorkQueue/Logger lockstep) paired with a self-contained **Holybro X500 V2 JSBSim + FlightGear** simulation suite in [`sim/x500-jsbsim/`](sim/x500-jsbsim/).
 
 ## Rebuild & Run on Any Machine
 

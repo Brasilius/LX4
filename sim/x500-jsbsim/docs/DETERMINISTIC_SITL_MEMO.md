@@ -1,18 +1,30 @@
-# Engineering Memo: Deterministic PX4 + JSBSim + FlightGear SITL (LX4 / Holybro X500 V2)
+# Engineering Memo: Cross-ISA Bit-Exact Deterministic PX4 + JSBSim + FlightGear SITL (LX4 / Holybro X500 V2)
 
 **Date:** 2026-12-06  
-**Repository:** `https://github.com/Brasilius/LX4.git` (rebased on `PX4/PX4-Autopilot` `96e2f63660`)  
-**Tech Stack:** PX4-Autopilot SITL (`px4_sitl_default`), JSBSim `v1.2.1` (C++17 `libJSBSim`), FlightGear (`--fdm=null` passive viewer), Ubuntu 22.04 Docker/Podman, Python (`pyulog`, `pymavlink`, `matplotlib`, `pandas`)
+**Repository:** `https://github.com/Brasilius/LX4.git` (rebased on `PX4/PX4-Autopilot` `bb0178fcc4`)  
+**Tech Stack:** PX4-Autopilot SITL (`px4_sitl_default`), JSBSim `v1.2.1` (C++17 `libJSBSim`), INRIA `CORE-MATH` (`e2e6db2d8dcb`, 48 correctly-rounded `libm` overrides), FlightGear (`--fdm=null` passive viewer), Ubuntu 22.04 Docker/Podman, Python (`pyulog`, `pymavlink`, `matplotlib`, `pandas`)
 
 ---
 
 ## 1. Executive Summary
 
-This memo documents the design, implementation, failure modes, and hard-won lessons from building a **strictly bit-exact deterministic Software-In-The-Loop (SITL)** simulation of the **Holybro X500 V2** quadrotor over **JSBSim** with **FlightGear** strictly decoupled as a passive visual viewer.
+This memo documents the design, implementation, failure modes, cross-architecture breakthroughs, and hard-won lessons from building a **strictly bit-exact deterministic Software-In-The-Loop (SITL)** simulation of the **Holybro X500 V2** quadrotor over **JSBSim** with **FlightGear** strictly decoupled as a passive visual viewer.
 
-The system satisfies two primary goals:
-1. **Bit-exact determinism & portability:** Running the same scenario and seed produces byte-identical `state_trace.csv` (250 Hz truth), `fg_trace.fgfdm` (60 Hz FlightGear binary stream), and ULog topic data across repeated runs, across FlightGear GUI on/off, across parallel `px4 -i <N>` instances, and under heavy CPU contention (`stress-ng --cpu 4`). Everything builds and runs inside a portable Ubuntu 22.04 container with zero host toolchain dependencies.
-2. **High-throughput Monte Carlo validation:** Validated with a **120-run deterministic Monte Carlo campaign** at Lucerne Dry Lake, CA (100 m autonomous takeoff–cruise–land under 0–8 m/s wind, gusts, mass/thrust/SOC/heading/GNSS perturbations): **120/120 success (`100%`)**, `CEP50 = 0.394 m`, `CEP95 = 0.929 m`, executed in `138.1 s` wall clock across 6 parallel instances.
+The system achieves three verified milestones:
+1. **Cross-ISA (x86_64 ↔ ARM64) bit-exact determinism at native speed:** Running the exact same scenario and seed on an **x86_64 host** and a separate **ARM64 host (`helios`)** produces **byte-identical SHA-256 digests** across a full 63.56-second, 15,884-step, 100 m autonomous takeoff–cruise–land flight (`state_trace.csv` + `fg_trace.fgfdm`), across repeated runs, across FlightGear GUI/UDP on vs off, across parallel `px4 -i <N>` instances, and under heavy 4-core CPU contention (`stress-ng --cpu 4`, including `ulg_topics_eq=True`).
+2. **Zero-host-toolchain portability:** Everything builds and runs inside a portable Ubuntu 22.04 Docker/Podman container (`./sim/x500-jsbsim/scripts/dev_container.sh setup`) on both x86_64 and ARM64.
+3. **High-throughput Monte Carlo validation:** Validated with a **120-run deterministic Monte Carlo campaign** at Lucerne Dry Lake, CA (100 m autonomous takeoff–cruise–land under 0–8 m/s wind, gusts, mass/thrust/SOC/heading/GNSS perturbations): **120/120 success (`100%`)**, `CEP50 = 0.394 m`, `CEP95 = 0.929 m`, executed in `138.1 s` wall clock across 6 parallel instances.
+
+### Verified Cross-ISA (x86_64 ↔ ARM64) Proof Table
+
+| Verification Artifact | x86_64 (local, 5/5 runs) | ARM64 (`helios`) | Result |
+|---|---|---|---|
+| `bridge_unit_tests` cross-ISA math digest | `0xd1accd2b66d969fd` | `0xd1accd2b66d969fd` | **EXACT** |
+| `idle_ground_10s.json` `state_trace.csv` | `815a1812c323` | `815a1812c323` | **EXACT** |
+| `idle_ground_10s.json` `fg_trace.fgfdm` | `1bd80d373e87` | `1bd80d373e87` | **EXACT** |
+| `verify_determinism.py --with-stress` (4-way) | **4/4 PASS** (`ulg_topics_eq=True`) | **4/4 PASS** (`ulg_topics_eq=True`) | **EXACT** |
+| **100 m Lucerne autonomous flight** `state_trace.csv` (`--seed 1001`, 63.56 s) | `1f6557f60e4be56cf1181036a1cc52950b891cda37689ebcdad925b2fb9cfe18` | `1f6557f60e4be56cf1181036a1cc52950b891cda37689ebcdad925b2fb9cfe18` | **EXACT** |
+| **100 m Lucerne autonomous flight** `fg_trace.fgfdm` (`--seed 1001`, 63.56 s) | `52835bae28383c12cfadfd54f78d8ad3d5e2f017f716e532af3d302ed23ccd7f` | `52835bae28383c12cfadfd54f78d8ad3d5e2f017f716e532af3d302ed23ccd7f` | **EXACT** |
 
 ---
 
@@ -20,13 +32,16 @@ The system satisfies two primary goals:
 
 ```text
 +-----------------------------------------------------------------------------+
-|  Ubuntu 22.04 Container (lx4-x500-jsbsim:ubuntu22.04, JSBSim v1.2.1)        |
-|  Compiled with: -O2 -fno-fast-math -ffp-contract=off                        |
+|  Ubuntu 22.04 Container (lx4-x500-jsbsim:ubuntu22.04, x86_64 & arm64)       |
+|  - Strict IEEE-754: -ffp-contract=off -fno-reciprocal-math -fno-fast-math   |
+|                     -fno-builtin-sincos (JSBSim + bridge + PX4 SITL)        |
+|  - Correctly-rounded libm: /usr/local/lib/libcoremath_override.so           |
+|    (48 binary64/binary32 functions from pinned INRIA CORE-MATH)             |
 |                                                                             |
 |  +---------------------------------+     TCP 4560+N (1:1 Lockstep)          |
 |  | jsbsim_px4_bridge (C++17)       | <====================================> |
 |  | - Integer clock: t_us = k*4000  |  HIL_SENSOR (250 Hz) + HIL_GPS (10 Hz) |
-|  | - 4x JSBSim substeps (1 kHz)    |  + in-band COMMAND_LONG                |
+|  | - 4x JSBSim substeps (1 kHz)    |  + in-band COMMAND_LONG (sysid=0)      |
 |  | - SplitMix64 + mt19937_64 PRNG  |  <-- HIL_ACTUATOR_CONTROLS             |
 |  | - Records state_trace.csv       |                                        |
 |  | - Records fg_trace.fgfdm        |     +------------------------------+   |
@@ -34,49 +49,51 @@ The system satisfies two primary goals:
 |                  | UDP 5550 (MSG_DONTWAIT)| PX4_SIM_DETERMINISTIC=1      |   |
 |                  v (fire-and-forget)     | - Virtualized CLOCK_REALTIME |   |
 |  +---------------------------------+     | - Single FIFO WorkQueue(INS0)|   |
-|  | FlightGear Viewer (--fdm=null)  |     | - Quiescence barrier         |   |
+|  | FlightGear Viewer (--fdm=null)  |     | - Tracked work_hrtthread     |   |
 |  | Zero feedback into sim/PX4      |     | - Phase-disjoint Cmd/Nav     |   |
-|  +---------------------------------+     | - Deterministic Logger flush |   |
+|  +---------------------------------+     | - Sync 1:1 Logger handshake  |   |
 |                                          | - Airframe 3012_jsbsim_x500  |   |
 |                                          +------------------------------+   |
 +-----------------------------------------------------------------------------+
 ```
 
 ### 2.1 Minimal Opt-In Changes in PX4-Autopilot (`PX4_SIM_DETERMINISTIC=1`)
-All PX4 modifications are guarded behind `px4_lockstep_is_deterministic()` (`PX4_SIM_DETERMINISTIC=1`) so standard PX4 SITL behavior is completely untouched when unset:
+All runtime PX4 modifications are guarded behind `px4_lockstep_is_deterministic()` (`PX4_SIM_DETERMINISTIC=1`) so standard PX4 SITL behavior is completely untouched when unset:
 
 | File(s) | Purpose |
 |---|---|
-| `src/drivers/drv_hrt.h`, `platforms/posix/src/px4/common/drv_hrt.cpp` | Virtualized `CLOCK_REALTIME` (`PX4_SIM_UTC_EPOCH_US + hrt_absolute_time()`), `px4_lockstep_is_deterministic()`, `px4_lockstep_workqueue_busy/idle/wait_for_workqueues()`, `px4_lockstep_usleep_tracked()`. |
-| `platforms/posix/src/px4/common/lockstep_scheduler/{include,src}/lockstep_{components,scheduler}.{h,cpp}` | Mutex + condvar active-work counter and tracked `TimedWait` wakeup signaling so `SimulatorMavlink` blocks until all work scheduled for tick `k` reaches quiescence. |
+| `platforms/posix/cmake/px4_impl_os.cmake`, `platforms/posix/CMakeLists.txt` | Adds `-ffp-contract=off -fno-reciprocal-math -fno-fast-math -fno-builtin-sincos` for POSIX SITL (overriding `-freciprocal-math` and ARM64 FMA contraction) and links `libcoremath_override.so` ahead of `-lm` when present. |
+| `src/drivers/drv_hrt.h`, `platforms/posix/src/px4/common/drv_hrt.cpp` | Virtualized `CLOCK_REALTIME` (`PX4_SIM_UTC_EPOCH_US + hrt_absolute_time()`), `px4_lockstep_is_deterministic()`, `workqueue_busy/idle/wait_for_workqueues()`, `px4_lockstep_usleep_tracked()`, `px4_lockstep_hrt_usleep_tracked()`, and synchronous `Logger` barrier APIs (`logger_wait/step/unregister/wait_for_logger_ready`). |
+| `platforms/posix/src/px4/common/lockstep_scheduler/{include,src}/lockstep_{components,scheduler}.{h,cpp}` | Mutex + condvar active-work counter, tracked `TimedWait` wakeup signaling, and synchronous 1:1 `Logger` step + startup ready barrier. |
 | `platforms/common/px4_work_queue/WorkQueue{,Manager}.cpp` | Funnels all WorkItems onto a single FIFO WorkQueue (`INS0`) and brackets execution with `workqueue_busy()` / `workqueue_idle()`. |
+| `platforms/common/work_queue/hrt_thread.c` | Tracks `work_hrtthread` via `px4_lockstep_hrt_usleep_tracked()` so all HRT callouts (`Sensors::ScheduleDelayed`, etc.) run synchronously before `update_sensors()` on every tick. |
 | `src/modules/commander/Commander.cpp`, `src/modules/navigator/navigator_main.cpp` | Replaces wall-clock/poll sleeps with tracked lockstep sleeps. Commander runs at `10 ms` (every 3 ticks); Navigator runs at phase-offset `4 ms` then `24 ms` (`k ≡ 1 mod 3`), strictly disjoint from Commander. |
-| `src/modules/simulation/simulator_mavlink/SimulatorMavlink.{hpp,cpp}` | Publishes mag/baro before accel/gyro so EKF2 runs once on consistent data; drains pre-sim `actuator_outputs_sim`; waits for workqueue quiescence each tick; processes in-band `MAVLINK_MSG_ID_COMMAND_LONG` on TCP; flushes & exits cleanly on TCP EOF. |
-| `src/modules/logger/{logger.cpp,log_writer_file.cpp}` | Immediate topic subscription (`try_to_subscribe`), waits for workqueue quiescence before snapshotting, `min_write_chunk = 1` + pending-bytes check so 100% of ULog bytes flush deterministically before exit. |
+| `src/modules/simulation/simulator_mavlink/SimulatorMavlink.{hpp,cpp}` | Waits for `Logger` ready barrier before `send_heartbeat()`; publishes mag/baro before accel/gyro; waits for workqueues + steps `Logger` synchronously on every tick; handles in-band `MAVLINK_MSG_ID_COMMAND_LONG` on TCP; cleanly unregisters `Logger`, flushes, and exits on TCP EOF. |
+| `src/modules/logger/{logger.cpp,log_writer_file.cpp}` | Immediate topic subscription (`try_to_subscribe`), synchronous `px4_lockstep_logger_wait(20)` step handshake (bypassing async `px4_poll`), `min_write_chunk = 1` + pending-bytes check so 100% of ULog bytes flush deterministically before exit. |
 | `src/modules/mavlink/mavlink_mission.cpp` | Clamps startup `mission.timestamp` from `0` to `1` when `hrt_absolute_time() == 0` under `PX4_SIM_DETERMINISTIC=1` so pre-loaded `dataman` missions pass `MissionBase::isMissionValid()`. |
 | `ROMFS/px4fmu_common/init.d-posix/rcS`, `px4-rc.mavlinksim`, `airframes/3012_jsbsim_x500` | Disables non-deterministic `load_mon`/`tone_alarm`, defaults `PX4_ROS2_MIDDLEWARE=none`, starts single-IMU synchronous `ekf2`, defers `. px4-rc.simulator` until modules finish boot at `t = 0`, adds Holybro X500 V2 airframe (`3012_jsbsim_x500`). |
 
 ### 2.2 Companion Simulation Suite (`sim/x500-jsbsim/`)
-- `bridge/`: C++17 lockstep bridge (`main.cpp`, `mavlink_lockstep.{hpp,cpp}`, `sensor_model.{hpp,cpp}`, `scenario_driver.{hpp,cpp}`, `fg_net_fdm.{hpp,cpp}`, `deterministic_rng.hpp`), offline `fg_replay`, and CTest unit tests.
+- `bridge/`: C++17 lockstep bridge (`main.cpp`, `mavlink_lockstep.{hpp,cpp}`, `sensor_model.{hpp,cpp}`, `scenario_driver.{hpp,cpp}`, `fg_net_fdm.{hpp,cpp}`, `deterministic_rng.hpp`), offline `fg_replay`, and CTest unit tests (including FMA-off and cross-ISA math digest checks).
 - `models/holybro_x500/`: JSBSim FDM (`holybro_x500.xml`), launch initializers (`init_flat.xml`, `init_lucerne.xml`), and FlightGear 3D quadrotor visual wrapper (`holybro_x500-set.xml`, `Models/holybro_x500.{xml,ac}`).
-- `docker/`: Portable Ubuntu 22.04 `Dockerfile` and `docker-compose.yml`.
+- `docker/`: Portable Ubuntu 22.04 `Dockerfile`, `docker-compose.yml`, `coremath_override.c`, and `build_coremath.sh`.
 - `scripts/`: `dev_container.sh`, `build_all.sh`, `run_sim.sh`, `build_mission_dataman.py`, `run_lucerne_mc.py`.
 - `verification/`: `verify_determinism.py`, `analyze_x500_perf.py`, `plot_lucerne_mc.py`.
 
 ---
 
-## 3. Exact Difficulties & Failures Encountered (Root Causes & Fixes)
+## 3. Exact Difficulties, Failures & Cross-ISA Breakthroughs (Root Causes & Fixes)
 
-Every failure below actually occurred during development and cost real debugging cycles. Documenting them verbatim prevents future engineers and AI agents from repeating them.
+Every failure below actually occurred during development and cross-architecture testing on x86_64 and ARM64 (`helios`). Documenting them verbatim prevents future engineers and AI agents from repeating them.
 
 ### Failure 1: Startup Lockstep Deadlock (`t = 0` vs `t = 4000 us`)
 - **Symptom:** PX4 hung forever during startup after `setting initial absolute time to 4000 us` while the bridge waited for the first `HIL_ACTUATOR_CONTROLS`.
 - **Root Cause:** In stock `rcS`, `. px4-rc.simulator` starts before `commander`, `navigator`, and `mavlink`. Under strict lockstep, once the bridge holds `sim_send` waiting for actuators at `t = 4000 us`, any module that calls `px4_usleep()` during `task_spawn` blocks indefinitely on the frozen lockstep clock, so the mixer/rate-controller never comes online.
-- **Fix:** Under `PX4_SIM_DETERMINISTIC=1`, defer `. px4-rc.simulator` to the end of `rcS` after `sleep 0.1` so all modules finish `task_spawn` while `t = 0` (when lockstep sleep passes through), and run a deterministic bootstrap loop in the bridge (polling with 250 ms settle per tick until `HIL_ACTUATOR_CONTROLS` engages, typically 6 ticks = `24000 us`).
+- **Fix:** Under `PX4_SIM_DETERMINISTIC=1`, defer `. px4-rc.simulator` to the end of `rcS` so all modules finish `task_spawn` while `t = 0`, wait on `px4_lockstep_wait_for_logger_ready()` before sending `HEARTBEAT`, and run a deterministic bootstrap loop in the bridge until `HIL_ACTUATOR_CONTROLS` engages (locked cleanly to **5 ticks = `20000 us`**).
 
 ### Failure 2: Multi-Thread WorkQueue & Thread Scheduling Races (Broken Under CPU Load)
 - **Symptom:** Runs matched occasionally on an idle host, then diverged on tick ~50–400 or immediately under `stress-ng --cpu 4`.
-- **Root Cause:** PX4's default POSIX lockstep only synchronizes the *clock*, not *thread completion*. Multiple WorkQueues (`INS0`, `rate_ctrl`, `nav_and_controllers`, `lp_default`), plus independent pthread loops in `Commander`, `Navigator`, and `Logger`, race on wall-clock OS scheduling. Depending on which thread gets CPU time before `SimulatorMavlink` reads `actuator_outputs_sim`, control outputs shift by 1 tick, and nonlinear feedback amplifies that 1-tick difference into macroscopic trajectory divergence.
+- **Root Cause:** PX4's default POSIX lockstep only synchronizes the *clock*, not *thread completion*. Multiple WorkQueues (`INS0`, `rate_ctrl`, `nav_and_controllers`, `lp_default`), plus independent pthread loops in `Commander`, `Navigator`, `work_hrtthread`, and `Logger`, race on wall-clock OS scheduling.
 - **Fix:**
   1. Funnel all WorkItems onto one FIFO WorkQueue (`INS0`) in `WorkQueueManager.cpp`.
   2. Add a mutex+condvar quiescence counter (`workqueue_busy/idle/wait_for_workqueues`) in `LockstepComponents`.
@@ -88,11 +105,17 @@ Every failure below actually occurred during development and cost real debugging
 - **Root Cause:** PX4's `mavlink` receiver runs on an asynchronous wall-clock socket thread decoupled from the lockstep barrier.
 - **Fix:** Send scenario `COMMAND_LONG` messages **in-band over the private TCP lockstep socket** (`4560 + N`) and decode `MAVLINK_MSG_ID_COMMAND_LONG` directly inside `SimulatorMavlink` under `PX4_SIM_DETERMINISTIC=1`. Commands land on the exact deterministic tick `k` with zero jitter.
 
-### Failure 4: Non-Deterministic & Truncated ULogs
-- **Symptom:** `state_trace.csv` matched bit-for-bit, but `flight.ulg` differed in topic start times and missed the final 1–2 seconds of flight.
-- **Root Cause:** (a) `Logger` normally subscribes to only 1 uORB topic per loop iteration (`sub_idx == next_subscribe_topic_index`), making initial log headers sensitive to boot timing; (b) `Logger` snapshotted topics while WorkItems were mid-tick; (c) `LogWriterFile` skipped flushing tail chunks smaller than `_min_write_chunk` on shutdown; (d) `SIGTERM` interrupted PX4 before `Logger` closed the file.
-- **Fix:** Set `try_to_subscribe = true` in `logger.cpp`, wait for workqueues before snapshotting, force `min_write_chunk = 1` + pending-bytes check in `log_writer_file.cpp`, and close the TCP socket cleanly from the bridge so `SimulatorMavlink` waits 100 ms (`system_usleep(100000)`) and triggers graceful PX4 shutdown and full ULog flush.
-- **Residual Edge Case to Know:** Under extreme host CPU saturation *during* the `rcS` `sleep 0.1` boot window or right at the final `SIGINT` shutdown tick, `Logger` can occasionally differ by 1 trailing sample (`N` vs `N+1`) even while `state_trace.csv` and `fg_trace.fgfdm` remain 100% byte-identical. If hard ULog byte-equality under pathological boot contention is required, replace the fixed `sleep 0.1` in `rcS` with an explicit module-ready barrier and have `SimulatorMavlink` trigger an explicit `logger stop` before `SIGINT`.
+### Failure 4: Non-Deterministic ULogs, ARM64 `Logger` Sample Drops, and `exit(0)` Condvar Hang
+- **Symptom (Stage 1 — x86_64):** `state_trace.csv` matched bit-for-bit, but `flight.ulg` differed in topic start times and missed tail bytes on shutdown.
+- **Symptom (Stage 2 — ARM64 `helios`):** Even with immediate subscription and `min_write_chunk = 1`, ARM64 failed `ulg_topics_eq` (`vehicle_attitude` shape `1456` vs `2108`) because `Logger` used asynchronous `px4_poll(fds, 1, 20)` outside the lockstep barrier and coalesced high-rate topics when ARM64 ran lockstep ticks faster than `Logger` drained.
+- **Symptom (Stage 3 — `stress-ng` + shutdown):** Adding a synchronous `std::condition_variable` handshake (`logger_wait`/`logger_step`) fixed ARM64 Tests 1–3, **but revealed two subtle bugs**:
+  1. At `exit(0)` (`boards/px4/sitl/src/board_shutdown.cpp`), C++ static destructors ran `~LockstepComponents()` -> `~condition_variable()` while `Logger` was still blocked inside `_logger_cv.wait_for()`, causing an 8-second hang until `SIGTERM`.
+  2. Under `stress-ng --cpu 4` on ARM64, `Logger` took >250 ms during `rcS` to open `00_00_00.ulg`, so `SimulatorMavlink` started ticking while `_logger_registered == false`, dropping the first ~3 s (`645` samples) of logging!
+- **Final Fix (100% deterministic ULogs on both x86_64 and ARM64 under `stress-ng`):**
+  1. `try_to_subscribe = true` in `logger.cpp` + `min_write_chunk = 1` + pending-bytes drain in `log_writer_file.cpp`.
+  2. Synchronous 1:1 `logger_wait(20)` / `logger_step()` handshake in `LockstepComponents`: `SimulatorMavlink` steps `Logger` right after `px4_lockstep_wait_for_workqueues()` on every tick and waits for `Logger` to complete its snapshot before advancing.
+  3. Explicit startup barrier `px4_lockstep_wait_for_logger_ready(10000)` in `SimulatorMavlink::send()` right before `send_heartbeat()`, guaranteeing `Logger` has opened its ULog file and entered `logger_wait()` before tick 1 regardless of CPU load.
+  4. Explicit `_logger_shutdown` flag + `px4_lockstep_logger_unregister()` called right after `SIGINT` in `SimulatorMavlink` so `Logger` exits `_logger_cv` cleanly in <10 ms before `exit(0)` runs static destructors.
 
 ### Failure 5: `CLOCK_REALTIME` & Ephemeral Rootfs State Leakage
 - **Symptom:** ULog filenames changed every second, GNSS UTC timestamps drifted, and parameters/dataman from run 1 bled into run 2.
@@ -125,10 +148,28 @@ Every failure below actually occurred during development and cost real debugging
 - **Fix:** Set `cmd.target_system = 0` (broadcast) on the private per-instance TCP lockstep socket (`4560 + N`). Cross-instance SHA-256 hashes immediately became 100% identical between `--instance 0` and `--instance 1`.
 
 ### Failure 11: Shell, Path & Container Lifecycle Pitfalls
-- **`usleep` missing in Ubuntu 22.04 `dash`:** `/bin/sh` on Ubuntu 22.04 is `dash`, which has no `usleep` binary. Using `usleep 100000` in `rcS` failed silently; replace with POSIX `sleep 0.1`.
+- **`usleep` missing in Ubuntu 22.04 `dash`:** `/bin/sh` on Ubuntu 22.04 is `dash`, which has no `usleep` binary. Replace with POSIX `sleep 0.25`.
 - **Relative `--output-dir` after `pushd`:** `run_sim.sh` did `pushd "${ROOTFS_DIR}"` before redirecting `> "${OUTPUT_DIR}/px4.log"`, breaking relative output paths. Always canonicalize `OUTPUT_DIR="$(cd "${OUTPUT_DIR}" && pwd)"` immediately after `mkdir -p`.
+- **Stale `CMakeCache.txt` across host/container mounts or image upgrades:** Auto-detect path/library drift in `build_all.sh` and clean `build/px4_sitl_default` automatically.
 - **Orphaned `--network=host` containers:** Killing a host wrapper (`docker run`) does not always kill the container process immediately, leaving TCP port 4560 bound. Always clean up stale containers if a run is aborted mid-flight.
 - **ULog path inside PX4 POSIX rootfs:** PX4 writes logs to `${ROOTFS_DIR}/fs/log/...`, not `${ROOTFS_DIR}/log/...`. Use `find "${ROOTFS_DIR}" -name '*.ulg'`.
+
+### Failure 12 (Breakthrough): Cross-ISA (x86_64 ↔ ARM64) Floating-Point & `libm` Drift
+- **Symptom:** Running the identical 120-run Monte Carlo campaign on x86_64 and ARM64 (`helios`) gave `120/120` identical configs and `r = 0.998–0.999999` ensemble correlation, yet **`0/120` SHA-256 matches**! Forensic diff of `run_001` showed:
+  1. `sensor_baro.pressure` was bit-identical through `t = 9.94 s`, proving our PRNG and atmosphere math matched.
+  2. In JSBSim (`state_trace.csv`), `118/120` runs first diverged on the ground by **`6.78e-19 rad/s`** (1 ULP of `double`) from ISA-specific `glibc` `libm` polynomials (`sin`/`cos`/`atan2`/`exp`/`log`).
+  3. In PX4 EKF2 (`vehicle_local_position.z`), the very first sample (`t = 308000 us`) differed by **`3.18e-11 m`** because `cmake/px4_add_common_flags.cmake` enabled `-freciprocal-math` AND ARM64 GCC defaulted to `-ffp-contract=fast` (emitting hardware FMA `fmadd`/`fmsub` with single rounding where x86_64 `-O2` used separate multiply+add with double rounding).
+  4. On `34/120` runs, that tiny EKF2 drift shifted a discrete takeoff threshold by `±8–116 ms`, amplifying into `1–2 m` same-timestamp trajectory differences even when landing points were only `2 mm` apart.
+- **Fix (Achieved 100% Native Cross-ISA Bit-Exactness):**
+  1. Added `-ffp-contract=off -fno-reciprocal-math -fno-fast-math -fno-builtin-sincos` to POSIX SITL (`platforms/posix/cmake/px4_impl_os.cmake`), JSBSim (`Dockerfile`), and the bridge (`bridge/CMakeLists.txt`).
+  2. Built `/usr/local/lib/libcoremath_override.so` from pinned **INRIA `CORE-MATH`** (`e2e6db2d8dcb`), exporting all **48 correctly-rounded (`0.5 ULP`)** `binary64`/`binary32` transcendentals (`sin`, `cos`, `sincos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `exp2`, `expm1`, `log`, `log2`, `log10`, `log1p`, `pow`, `hypot`, `cbrt`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`).
+  3. Linked `libcoremath_override.so` ahead of `-lm` into `libJSBSim.so`, `jsbsim_px4_bridge`, and `px4` (plus `LD_PRELOAD` in `run_sim.sh` so `libstdc++` calls match too).
+- **Result:** Exact SHA-256 identity between x86_64 and ARM64 across a full 63.56-second, 15,884-step autonomous 100 m mission (`1f6557f6...` / `52835bae...`) at native speed.
+
+### Failure 13 (Breakthrough): The Last Untracked Thread (`work_hrtthread` in `hrt_thread.c`) Causing `5` vs `6` Bootstrap Tick Flips
+- **Symptom:** On `1/120` parallel Monte Carlo runs (`run_052` on x86_64, `run_086` on ARM64) and under `stress-ng --cpu 4` on ARM64, `sensor_combined.timestamp[0]` flipped from `24000 us` (`6` bootstrap ticks) to `20000 us` (`5` bootstrap ticks), shifting the entire simulation clock by `4 ms`.
+- **Root Cause:** `work_hrtthread` (`platforms/common/work_queue/hrt_thread.c`, the background thread that runs all `hrt_tim_isr` / `ScheduleDelayed()` / `ScheduleOnInterval()` callbacks) was still sleeping with untracked `px4_usleep(next)`! At `t = 12000 us`, `Sensors::ScheduleDelayed(10_ms)` raced against `SimulatorMavlink::update_sensors(12000)`, instantiating `VehicleIMU` 1 tick earlier whenever `work_hrtthread` won the CPU race.
+- **Fix:** Added `px4_lockstep_hrt_usleep_tracked(step_us)` (`step_us = min(next, 4000)`) in `hrt_thread.c` + `drv_hrt.cpp` so `work_hrtthread` is tracked in `LockstepComponents` from `t = 0` onward and completes every due HRT callout synchronously before `update_sensors()` on every single tick. Bootstrap now locks to **5 ticks (`20000 us`)** deterministically even under 4-core `stress-ng` on ARM64.
 
 ---
 
@@ -140,16 +181,16 @@ If you hand a deterministic SITL task to another AI agent on this tech stack, wa
    Stock PX4 lockstep only paces the clock. AIs routinely assume `HIL_SENSOR` + `HIL_ACTUATOR_CONTROLS` is already deterministic and never test under `stress-ng --cpu 4` or compare raw SHA-256 hashes across runs. **Always mandate a 4-way automated test:** (1) 3× repeatability SHA-256, (2) viewer UDP on/off SHA-256, (3) seed sensitivity, (4) `stress-ng` CPU load SHA-256.
 2. **Trusting coarse mission metrics without inspecting actuator/inner-loop plots:**
    Failure 9 (zero yaw torque -> 2 motors at `8200 RPM`, 2 motors at `0 RPM`) passed every high-level test (`success=1`, `landing_err=0.22 m`, `peak_agl=15.7 m`). Only visually inspecting the per-motor RPM and attitude time-series caught it. **Always inspect per-motor RPMs, roll/pitch/yaw tracking, and electrical power on a real multi-axis maneuver (takeoff + yaw turn + cruise + land) before running a Monte Carlo sweep.**
-3. **Guessing JSBSim XML conventions instead of reading installed headers:**
+3. **Thinking hardware CPU throttling / single-core pinning fixes concurrency or FP drift:**
+   Throttling CPU frequency or pinning to 1 core *never* fixes cross-ISA FMA/`libm` differences, *never* eliminates OS preemption on wall-clock sleeps, and *worsens* async `Logger` sample starvation. Determinism must come from logical synchronization barriers + strict IEEE-754 math, never wall-clock tuning.
+4. **Overlooking `work_hrtthread` and `Logger` as untracked background threads:**
+   Tracking `WorkQueue:INS0`, `Commander`, and `Navigator` is not enough: `hrt_thread.c` drives every `ScheduleDelayed()` timer in PX4, and `Logger` runs its own polling loop. Both must be deterministically synchronized with `SimulatorMavlink` (with a startup ready barrier for `Logger` and clean condvar teardown before `exit(0)`).
+5. **Assuming `-ffp-contract=off` on JSBSim alone gives cross-ISA parity:**
+   PX4 itself compiles with `-freciprocal-math` (`cmake/px4_add_common_flags.cmake`) and ARM64 GCC defaults to `-ffp-contract=fast`, AND glibc `libm` differs by 1 ULP between x86_64 and aarch64. All three binaries (`libJSBSim`, bridge, and `px4`) need strict IEEE-754 flags + a correctly-rounded `libm` (`CORE-MATH`) + `LD_PRELOAD` for `libstdc++`.
+6. **Guessing JSBSim XML conventions instead of reading installed headers:**
    JSBSim XML has sharp edges (`<latitude>` is geocentric, `<moment>` uses `magnitude-lbsft`, structural X points aft while BODY FRD X points forward, `FGFDMExec::LoadModel` takes `SGPath` or model name depending on version). **Always verify against `/usr/local/include/JSBSim/` headers and print `t = 0` geodetic state + single-axis impulse responses.**
-4. **Forgetting floating-point contraction (`-ffp-contract=off`) and compiler flags:**
-   Default `-O2`/`-O3` on x86_64/arm64 may emit FMA instructions differently across builds or CPUs. Always pin JSBSim version and pass `-O2 -fno-fast-math -ffp-contract=off` to both JSBSim and the bridge.
-5. **Sending mission/mode commands over UDP instead of in-band TCP:**
-   AIs reach for `pymavlink` over UDP 14540/14580 because that's what standard PX4 tutorials show. That guarantees non-deterministic arrival ticks. Keep UDP `pymavlink` *strictly* for one-time offline `dataman` generation (`build_mission_dataman.py`), and send all runtime commands in-band over TCP lockstep.
-6. **Testing only `--instance 0` before launching parallel Monte Carlo workers:**
-   Instance-dependent defaults (`MAV_SYS_ID`, TCP/UDP port offsets) silently break `instance >= 1`. Always run a 2-instance cross-check (`--instance 0` vs `--instance 1` SHA-256 equality) before fanning out 100+ runs.
-7. **Coupling the viewer to the physics loop or leaving shared state on disk:**
-   Blocking UDP sockets, non-ephemeral PX4 `rootfs` directories, or host `CLOCK_REALTIME` silently poison determinism. Enforce `MSG_DONTWAIT` UDP, `mktemp -d` ephemeral rootfs, and virtualized UTC epoch from day one.
+7. **Sending mission/mode commands over UDP instead of in-band TCP:**
+   AIs reach for `pymavlink` over UDP 14540/14580 because that's what standard PX4 tutorials show. That guarantees non-deterministic arrival ticks. Keep UDP `pymavlink` *strictly* for one-time offline `dataman` generation (`build_mission_dataman.py`), and send all runtime commands in-band over TCP lockstep (`target_system = 0` so multi-instance `px4 -i N` works).
 8. **Ignoring POSIX `dash` vs `bash` in `ROMFS` startup scripts:**
    PX4 `rcS` executes under `/bin/sh` (`dash` on Ubuntu). Bashisms (`[[ ]]`, arrays) and non-POSIX utilities (`usleep`) silently fail in containers.
 
@@ -157,29 +198,35 @@ If you hand a deterministic SITL task to another AI agent on this tech stack, wa
 
 ## 5. Reusable Blueprint / Prompt for Another AI Agent
 
-You can hand the specification below to another AI agent to implement or extend deterministic SITL on the same PX4 + JSBSim + FlightGear + Docker stack:
+You can hand the specification below to another AI agent to implement or extend cross-ISA bit-exact deterministic SITL on the same PX4 + JSBSim + FlightGear + Docker stack:
 
-> ### Specification: Deterministic PX4 + JSBSim + FlightGear SITL
-> 1. **Containerized Toolchain (Ubuntu 22.04):**
->    - Build pinned `JSBSim` (e.g. `v1.2.1`) from source with `-O2 -fno-fast-math -ffp-contract=off`.
+> ### Specification: Cross-ISA Bit-Exact Deterministic PX4 + JSBSim + FlightGear SITL
+> 1. **Containerized Toolchain (Ubuntu 22.04, x86_64 & arm64):**
+>    - Build `/usr/local/lib/libcoremath_override.so` from pinned **INRIA `CORE-MATH`** exporting all 48 `binary64`/`binary32` transcendentals (`sin`, `cos`, `sincos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `exp2`, `expm1`, `log`, `log2`, `log10`, `log1p`, `pow`, `hypot`, `cbrt`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`) with a version script hiding internal symbols.
+>    - Build pinned `JSBSim` (`v1.2.1`) from source with `-O2 -fno-fast-math -ffp-contract=off -fno-reciprocal-math -fno-builtin-sincos` linked against `-Wl,--no-as-needed -lcoremath_override`.
 >    - Install PX4 SITL build dependencies, FlightGear, `nlohmann-json3-dev`, `stress-ng`, `pyulog`, `pymavlink`, `matplotlib`, `pandas`.
 >    - Mount the single unified repo root into the container; never rely on hardcoded sibling paths or host-installed libraries.
 > 2. **Authoritative C++17 Bridge:**
+>    - Compile with `-O2 -fno-fast-math -ffp-contract=off -fno-reciprocal-math -fno-builtin-sincos` and link `libcoremath_override.so` (and set `LD_PRELOAD=/usr/local/lib/libcoremath_override.so` in the runner so `libstdc++` uses `CORE-MATH` too).
 >    - Integer microsecond simulation clock (`t_us = step * dt_us`, e.g. `4000 us` = 250 Hz, with `4×` JSBSim substeps = 1 kHz physics).
 >    - Deterministic per-channel PRNG (SplitMix64 key derivation + `std::mt19937_64`) for IMU, baro, mag, and Gauss-Markov GNSS. Include period-4 `(+1,+1,-1,-1)` ±1 LSB IMU dither when `--noise off` so PX4's `DataValidator` never trips under trapezoidal integration.
 >    - Send all runtime scenario commands (`ARM`, `SET_MODE`, `TAKEOFF`, `LAND`) **in-band** as `MAVLINK_MSG_ID_COMMAND_LONG` (`target_system = 0`) over the private TCP lockstep socket (`4560 + instance`).
 >    - Stream FlightGear `FGNetFDM` v24 big-endian packets over non-blocking UDP (`MSG_DONTWAIT`) and record `.fgfdm` binary traces for offline replay (`fg_replay`). FlightGear must always run with `--fdm=null`.
 > 3. **Opt-In PX4 Core Guard (`PX4_SIM_DETERMINISTIC=1`):**
+>    - In `platforms/posix/cmake/px4_impl_os.cmake` + `platforms/posix/CMakeLists.txt`: add `-ffp-contract=off -fno-reciprocal-math -fno-fast-math -fno-builtin-sincos` for POSIX SITL and link `libcoremath_override.so` ahead of `-lm` when present.
 >    - Virtualize `CLOCK_REALTIME` from `PX4_SIM_UTC_EPOCH_US + hrt_absolute_time()`.
 >    - Funnel all `WorkQueueManager` WorkItems onto a single FIFO WorkQueue (`INS0`) with a mutex+condvar quiescence barrier (`workqueue_busy/idle/wait_for_workqueues`).
+>    - Track `work_hrtthread` (`platforms/common/work_queue/hrt_thread.c`) via `px4_lockstep_hrt_usleep_tracked()` so all HRT callouts execute synchronously before `update_sensors()`.
 >    - Replace `Commander` and `Navigator` sleeps with tracked lockstep sleeps at phase-disjoint cadences (`Commander` 10 ms / 3 ticks; `Navigator` 4 ms then 24 ms -> `k ≡ 1 mod 3`).
+>    - Add a synchronous 1:1 `Logger` step handshake (`logger_wait`/`logger_step`/`wait_for_logger_ready`/`logger_unregister`): `SimulatorMavlink` waits for `Logger` ready before sending `HEARTBEAT`, steps `Logger` after workqueues quiesce on every tick, and calls `logger_unregister()` after `SIGINT` before `exit(0)` destroys static condvars.
 >    - In `SimulatorMavlink`: publish mag/baro before accel/gyro, wait for workqueue quiescence, decode in-band `COMMAND_LONG`, and flush+exit cleanly on TCP EOF.
->    - In `Logger`: immediate topic subscription, wait for workqueues before snapshotting, `min_write_chunk = 1` + pending-bytes drain on exit.
+>    - In `Logger`: immediate topic subscription (`try_to_subscribe`), `min_write_chunk = 1` + pending-bytes drain on exit.
 >    - In `MavlinkMissionManager`: clamp `mission.timestamp` from `0` to `1` when `hrt_absolute_time() == 0`.
->    - In `rcS`: defer `. px4-rc.simulator` until after `sleep 0.1` at `t = 0` (POSIX `dash` compatible), disable `load_mon`/`tone_alarm`, use single-IMU synchronous `ekf2`.
+>    - In `rcS`: defer `. px4-rc.simulator` until after modules initialize at `t = 0` (POSIX `dash` compatible), disable `load_mon`/`tone_alarm`, use single-IMU synchronous `ekf2`.
 > 4. **JSBSim Airframe Verification Checklist (Mandatory Before Monte Carlo):**
 >    - Verify `t = 0` geodetic lat/lon/alt (JSBSim `<latitude>` is geocentric!).
 >    - Verify `<moment>` uses `external_reactions/{name}/magnitude-lbsft` (NOT `/magnitude`).
 >    - Verify structural-to-FRD sign conventions on all 4 rotors (+roll, +pitch, +yaw impulse tests) and plot per-motor RPMs + roll/pitch/yaw on a full mission with a heading turn.
 > 5. **Mandatory Verification Gate:**
->    - Run automated determinism test proving byte-exact SHA-256 equality on `state_trace.csv`, `fg_trace.fgfdm`, and all ULog topics across: (a) 3× repeat runs, (b) FlightGear UDP on vs off, (c) `--instance 0` vs `--instance 1`, (d) 4-core `stress-ng` contention, plus seed-sensitivity check.
+>    - Run `bridge_unit_tests` and verify exact cross-ISA math digest (`0xd1accd2b66d969fd`).
+>    - Run automated determinism test proving byte-exact SHA-256 equality on `state_trace.csv`, `fg_trace.fgfdm`, and all ULog topics across: (a) 3× repeat runs, (b) FlightGear UDP on vs off, (c) `--instance 0` vs `--instance 1`, (d) 4-core `stress-ng` contention, (e) x86_64 vs ARM64 hosts, plus seed-sensitivity check.

@@ -229,7 +229,20 @@ static void hrt_work_process(void)
 
 	/* might sleep less if a signal received and new item was queued */
 	//PX4_INFO("Sleeping for %u usec", next);
-	px4_usleep(next);
+	if (px4_lockstep_is_deterministic()) {
+		static bool deterministic_tracked_busy = false;
+
+		if (deterministic_tracked_busy) {
+			px4_lockstep_workqueue_idle();
+			deterministic_tracked_busy = false;
+		}
+
+		const uint32_t step_us = (next < 4000U) ? next : 4000U;
+		deterministic_tracked_busy = px4_lockstep_hrt_usleep_tracked(step_us);
+
+	} else {
+		px4_usleep(next);
+	}
 }
 
 /****************************************************************************
