@@ -1,0 +1,71 @@
+#!/bin/sh
+#
+# @name Holybro X500 V2 SITL model for JSBSim
+#
+# @type Quadrotor x
+# @class Copter
+#
+# @maintainer Leo
+#
+
+. ${R}etc/init.d/rc.mc_defaults
+
+PX4_SIMULATOR=${PX4_SIMULATOR:=jsbsim}
+
+# Control allocation: Holybro X500 V2 square quadrotor X geometry
+# Matches 4001_gz_x500 arm coordinates and PX4 quad-X motor numbering:
+#   Motor 0: front-right (+x, +y), CCW (+Km)
+#   Motor 1: rear-left   (-x, -y), CCW (+Km)
+#   Motor 2: front-left  (+x, -y), CW  (-Km)
+#   Motor 3: rear-right  (-x, +y), CW  (-Km)
+param set-default CA_AIRFRAME 0
+param set-default CA_ROTOR_COUNT 4
+
+param set-default CA_ROTOR0_PX 0.174
+param set-default CA_ROTOR0_PY 0.174
+param set-default CA_ROTOR0_KM 0.05
+
+param set-default CA_ROTOR1_PX -0.174
+param set-default CA_ROTOR1_PY -0.174
+param set-default CA_ROTOR1_KM 0.05
+
+param set-default CA_ROTOR2_PX 0.174
+param set-default CA_ROTOR2_PY -0.174
+param set-default CA_ROTOR2_KM -0.05
+
+param set-default CA_ROTOR3_PX -0.174
+param set-default CA_ROTOR3_PY 0.174
+param set-default CA_ROTOR3_KM -0.05
+
+param set-default PWM_MAIN_FUNC1 101
+param set-default PWM_MAIN_FUNC2 102
+param set-default PWM_MAIN_FUNC3 103
+param set-default PWM_MAIN_FUNC4 104
+
+# Holybro X500 V2 baseline rate tuning (from 4019_x500_v2)
+param set-default IMU_GYRO_CUTOFF 30
+param set-default MC_ROLLRATE_P 0.14
+param set-default MC_PITCHRATE_P 0.14
+param set-default MC_ROLLRATE_I 0.3
+param set-default MC_PITCHRATE_I 0.3
+param set-default MC_ROLLRATE_D 0.004
+param set-default MC_PITCHRATE_D 0.004
+
+# Hover thrust and rotor drag specific force (from 4001_gz_x500)
+param set-default MPC_THR_HOVER 0.58
+param set-default EKF2_BCOEF_X 0.0
+param set-default EKF2_BCOEF_Y 0.0
+param set-default EKF2_MCOEF 0.12
+
+# Single deterministic IMU topology (synchronous EKF2 startup, no multi-IMU polling)
+param set-default IMU_INTEG_RATE 250
+param set-default SENS_IMU_MODE 1
+param set-default EKF2_MULTI_IMU 1
+param set-default SENS_GNSS0_DELAY 0
+param set-default SENS_GNSS1_DELAY 0
+
+# Allow commander arm/takeoff in automated headless scenarios without GCS/RC link
+param set-default COM_MODE_ARM_CHK 1
+param set-default NAV_DLL_ACT 0
+param set-default COM_RCL_EXCEPT 4
+param set-default COM_DL_LOSS_T 60
