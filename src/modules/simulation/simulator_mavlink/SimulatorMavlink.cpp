@@ -569,6 +569,7 @@ void SimulatorMavlink::handle_message_hil_sensor(const mavlink_message_t *msg)
 
 		if (px4_lockstep_is_deterministic()) {
 			px4_lockstep_wait_for_workqueues();
+			px4_lockstep_logger_step();
 		}
 
 #endif
@@ -1518,9 +1519,11 @@ void SimulatorMavlink::run()
 				// Simulator bridge closed TCP cleanly at end of deterministic run.
 				// Keep lockstep time frozen so no extra samples are generated while
 				// LogWriterFile (minimum_write_chunk=1) finishes flushing the last tick,
-				// then trigger clean PX4 shutdown.
+				// then trigger clean PX4 shutdown and release Logger from its condvar.
 				system_usleep(100000);
 				::kill(::getpid(), SIGINT);
+				system_usleep(10000);
+				px4_lockstep_logger_unregister();
 				break;
 			}
 		}

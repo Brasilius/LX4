@@ -21,10 +21,14 @@ if [[ ! -f "${PX4_DIR}/src/modules/mavlink/mavlink/CMakeLists.txt" ]] && \
 fi
 
 # Clear stale CMakeCache if the checkout was previously built at a different path (e.g. host vs container)
+# or before libcoremath_override.so was installed in the container image.
 PX4_CACHE="${PX4_DIR}/build/px4_sitl_default/CMakeCache.txt"
-if [[ -f "${PX4_CACHE}" ]] && ! grep -q "CMAKE_HOME_DIRECTORY:INTERNAL=${PX4_DIR}$" "${PX4_CACHE}"; then
-	echo "[build_all] Detected stale CMakeCache from a different path; cleaning build/px4_sitl_default..."
-	rm -rf "${PX4_DIR}/build/px4_sitl_default"
+if [[ -f "${PX4_CACHE}" ]]; then
+	if ! grep -q "CMAKE_HOME_DIRECTORY:INTERNAL=${PX4_DIR}$" "${PX4_CACHE}" || \
+	   { [[ -f /usr/local/lib/libcoremath_override.so ]] && ! grep -q "COREMATH_OVERRIDE_LIB:FILEPATH=/usr/local/lib/libcoremath_override.so" "${PX4_CACHE}"; }; then
+		echo "[build_all] Detected stale CMakeCache; cleaning build/px4_sitl_default..."
+		rm -rf "${PX4_DIR}/build/px4_sitl_default"
+	fi
 fi
 
 echo "[build_all] 1/3 Building PX4 SITL (px4_sitl_default)..."

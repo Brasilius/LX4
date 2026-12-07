@@ -718,7 +718,7 @@ void Logger::run()
 	hrt_abstime next_subscribe_check = 0;
 	int next_subscribe_topic_index = -1; // this is used to distribute the checks over time
 
-	if (orb_sub_valid(polling_topic_sub)) {
+	if (orb_sub_valid(polling_topic_sub) && !px4_lockstep_is_deterministic()) {
 		_lockstep_component = px4_lockstep_register_component();
 	}
 
@@ -935,7 +935,25 @@ void Logger::run()
 		update_params();
 
 		// wait for next loop iteration...
-		if (orb_sub_valid(polling_topic_sub)) {
+		if (px4_lockstep_is_deterministic()) {
+			while (!should_exit() && !px4_lockstep_logger_wait(20)) {
+				if (should_exit()) {
+					break;
+				}
+
+				system_usleep(1000);
+			}
+
+			if (orb_sub_valid(polling_topic_sub)) {
+				bool updated = false;
+				orb_check(polling_topic_sub, &updated);
+
+				if (updated) {
+					orb_copy(_polling_topic_meta, polling_topic_sub, _msg_buffer);
+				}
+			}
+
+		} else if (orb_sub_valid(polling_topic_sub)) {
 			px4_lockstep_progress(_lockstep_component);
 
 			px4_pollfd_struct_t fds[1];
@@ -953,10 +971,6 @@ void Logger::run()
 				}
 			}
 
-			if (px4_lockstep_is_deterministic()) {
-				px4_lockstep_wait_for_workqueues();
-			}
-
 		} else {
 			/*
 			 * We wait on the semaphore, which periodically gets updated by a high-resolution timer.
@@ -967,6 +981,10 @@ void Logger::run()
 			 */
 			while (px4_sem_wait(&_timer_callback_data.semaphore) != 0) {}
 		}
+	}
+
+	if (px4_lockstep_is_deterministic()) {
+		px4_lockstep_logger_unregister();
 	}
 
 	px4_lockstep_unregister_component(_lockstep_component);

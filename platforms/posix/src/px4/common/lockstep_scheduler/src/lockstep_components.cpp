@@ -40,6 +40,7 @@
 #include <drivers/drv_hrt.h>
 #include <px4_platform_common/log.h>
 #include <px4_platform_common/tasks.h>
+#include <chrono>
 #include <limits.h>
 
 LockstepComponents::LockstepComponents(bool no_cleanup_on_destroy)
@@ -159,4 +160,62 @@ void LockstepComponents::wait_for_workqueues_idle()
 {
 	std::unique_lock<std::mutex> lock(_wq_mutex);
 	_wq_cv.wait(lock, [this]() { return _active_workqueues == 0; });
+}
+
+bool LockstepComponents::logger_wait(uint32_t timeout_ms)
+{
+	std::unique_lock<std::mutex> lock(_logger_mutex);
+
+	if (_logger_shutdown) {
+		return false;
+	}
+
+	_logger_registered = true;
+	_logger_waiting = true;
+	_logger_cv.notify_all();
+
+	const bool triggered = _logger_cv.wait_for(
+				       lock,
+				       std::chrono::milliseconds(timeout_ms),
+	[this]() { return _logger_trigger || _logger_shutdown || !_logger_registered; });
+
+	if (triggered && _logger_trigger) {
+		_logger_trigger = false;
+		_logger_waiting = false;
+		return true;
+	}
+
+	_logger_waiting = false;
+	return false;
+}
+
+void LockstepComponents::logger_step()
+{
+	std::unique_lock<std::mutex> lock(_logger_mutex);
+
+	if (!_logger_registered || _logger_shutdown) {
+		return;
+	}
+
+	_logger_cv.wait(lock, [this]() { return _logger_waiting || !_logger_registered || _logger_shutdown; });
+
+	if (!_logger_registered || _logger_shutdown) {
+		return;
+	}
+
+	_logger_trigger = true;
+	_logger_waiting = false;
+	_logger_cv.notify_all();
+
+	_logger_cv.wait(lock, [this]() { return _logger_waiting || !_logger_registered || _logger_shutdown; });
+}
+
+void LockstepComponents::logger_unregister()
+{
+	std::lock_guard<std::mutex> lock(_logger_mutex);
+	_logger_shutdown = true;
+	_logger_registered = false;
+	_logger_waiting = false;
+	_logger_trigger = false;
+	_logger_cv.notify_all();
 }

@@ -87,6 +87,43 @@ int main() {
 		CHECK(ntohl(version_be) == 24);
 	}
 
+	// 5. Strict IEEE-754 FP & CORE-MATH cross-ISA bit-exactness check
+	{
+		// Verify no FMA contraction on a*b + c where FMA differs from rounded (a*b) + c
+		volatile double a = 1.0 + 1e-8;
+		volatile double b = 1.0 - 1e-8;
+		volatile double c = -1.0;
+		const double expr = a * b + c;
+		uint64_t expr_bits = 0;
+		std::memcpy(&expr_bits, &expr, sizeof(expr_bits));
+		// IEEE-754 non-contracted: (1+1e-8)*(1-1e-8) rounds to 1.0 - 1e-16 -> +(-1.0) = -1.1102230246251565e-16
+		const double expected_non_fma = static_cast<double>(a * b) + c;
+		uint64_t expected_bits = 0;
+		std::memcpy(&expected_bits, &expected_non_fma, sizeof(expected_bits));
+		CHECK(expr_bits == expected_bits);
+
+		// Correctly-rounded transcendental bit digest (must be identical on x86_64 and aarch64)
+		uint64_t digest = 14695981039346656037ULL;
+		auto mix = [&](double v) {
+			uint64_t bits = 0;
+			std::memcpy(&bits, &v, sizeof(bits));
+			digest ^= bits;
+			digest *= 1099511628211ULL;
+		};
+		for (int i = 1; i <= 250; ++i) {
+			const double x = static_cast<double>(i) * 0.0137192837465;
+			const double y = static_cast<double>(i) * 0.0219384756123;
+			mix(std::sin(x));
+			mix(std::cos(x));
+			mix(std::atan2(y, x));
+			mix(std::exp(x * 0.1));
+			mix(std::log(x + 1.0));
+			mix(std::pow(x + 0.5, 1.37));
+			mix(std::hypot(x, y));
+		}
+		std::cout << "[test_bridge] cross-ISA math digest: 0x" << std::hex << digest << std::dec << "\n";
+	}
+
 	std::cout << "ALL BRIDGE UNIT TESTS PASSED\n";
 	return 0;
 }

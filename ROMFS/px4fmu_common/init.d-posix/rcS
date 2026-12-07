@@ -418,7 +418,7 @@ then
 	then
 		# Wait at t=0 for async module threads (logger file open, commander init)
 		# to reach their initial wait state before connecting to the simulator.
-		sleep 0.1
+		sleep 0.25
 		. px4-rc.simulator
 	fi
 fi

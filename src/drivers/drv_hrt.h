@@ -248,6 +248,9 @@ __EXPORT extern void px4_lockstep_workqueue_busy(void);
 __EXPORT extern void px4_lockstep_workqueue_idle(void);
 __EXPORT extern void px4_lockstep_wait_for_workqueues(void);
 __EXPORT extern bool px4_lockstep_usleep_tracked(useconds_t usec);
+__EXPORT extern bool px4_lockstep_logger_wait(uint32_t timeout_ms);
+__EXPORT extern void px4_lockstep_logger_step(void);
+__EXPORT extern void px4_lockstep_logger_unregister(void);
 
 #else
 static inline int px4_lockstep_register_component(void) { return 0; }
@@ -259,6 +262,9 @@ static inline void px4_lockstep_workqueue_busy(void) { }
 static inline void px4_lockstep_workqueue_idle(void) { }
 static inline void px4_lockstep_wait_for_workqueues(void) { }
 static inline bool px4_lockstep_usleep_tracked(useconds_t usec) { (void)usec; return false; }
+static inline bool px4_lockstep_logger_wait(uint32_t timeout_ms) { (void)timeout_ms; return false; }
+static inline void px4_lockstep_logger_step(void) { }
+static inline void px4_lockstep_logger_unregister(void) { }
 #endif /* defined(ENABLE_LOCKSTEP_SCHEDULER) */
 
 

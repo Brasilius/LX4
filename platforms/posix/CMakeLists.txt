@@ -65,6 +65,16 @@ endif()
 target_link_libraries(px4
 	PRIVATE
 		${module_libraries}
+)
+
+find_library(COREMATH_OVERRIDE_LIB coremath_override PATHS /usr/local/lib /usr/lib)
+if (COREMATH_OVERRIDE_LIB)
+	message(STATUS "Linking correctly-rounded CORE-MATH libm override: ${COREMATH_OVERRIDE_LIB}")
+	target_link_libraries(px4 PRIVATE -Wl,--no-as-needed ${COREMATH_OVERRIDE_LIB})
+endif()
+
+target_link_libraries(px4
+	PRIVATE
 		m
 		parameters
 )
