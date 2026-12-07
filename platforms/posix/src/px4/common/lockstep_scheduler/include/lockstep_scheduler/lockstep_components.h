@@ -86,6 +86,7 @@ public:
 	bool logger_wait(uint32_t timeout_ms);
 	void logger_step();
 	void logger_unregister();
+	void wait_for_logger_ready(uint32_t timeout_ms);
 
 private:
 	void release_waiter();

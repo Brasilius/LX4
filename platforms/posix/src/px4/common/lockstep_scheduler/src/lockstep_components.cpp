@@ -219,3 +219,12 @@ void LockstepComponents::logger_unregister()
 	_logger_trigger = false;
 	_logger_cv.notify_all();
 }
+
+void LockstepComponents::wait_for_logger_ready(uint32_t timeout_ms)
+{
+	std::unique_lock<std::mutex> lock(_logger_mutex);
+	_logger_cv.wait_for(
+		lock,
+		std::chrono::milliseconds(timeout_ms),
+	[this]() { return (_logger_registered && _logger_waiting) || _logger_shutdown; });
+}

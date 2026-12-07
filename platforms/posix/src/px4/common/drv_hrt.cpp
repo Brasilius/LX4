@@ -630,6 +630,13 @@ bool px4_lockstep_usleep_tracked(useconds_t usec)
 	return true;
 }
 
+bool px4_lockstep_hrt_usleep_tracked(useconds_t usec)
+{
+	const uint64_t now = lockstep_scheduler.get_absolute_time();
+	lockstep_scheduler.usleep_until(now + usec, true);
+	return true;
+}
+
 bool px4_lockstep_logger_wait(uint32_t timeout_ms)
 {
 	return lockstep_scheduler.components().logger_wait(timeout_ms);
@@ -643,5 +650,10 @@ void px4_lockstep_logger_step()
 void px4_lockstep_logger_unregister()
 {
 	lockstep_scheduler.components().logger_unregister();
+}
+
+void px4_lockstep_wait_for_logger_ready(uint32_t timeout_ms)
+{
+	lockstep_scheduler.components().wait_for_logger_ready(timeout_ms);
 }
 #endif

@@ -1284,8 +1284,9 @@ void SimulatorMavlink::send()
 	_actuator_outputs_sub = orb_subscribe_multi(ORB_ID(actuator_outputs_sim), 0);
 
 	if (px4_lockstep_is_deterministic()) {
-		// Ensure all t=0 startup work items have finished and drain any pre-sim
-		// actuator_outputs_sim publication so lockstep always engages on the exact same tick.
+		// Wait until Logger has opened its ULog file and entered logger_wait(),
+		// and ensure all t=0 startup work items have finished before engaging lockstep.
+		px4_lockstep_wait_for_logger_ready(10000);
 		px4_lockstep_wait_for_workqueues();
 		bool updated = false;
 		orb_check(_actuator_outputs_sub, &updated);
