@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<initialize name="holybro_x500_lucerne_dry_lake">
+  <!-- Center of Lucerne Dry Lake, Lucerne Valley, San Bernardino County, CA -->
+  <!-- JSBSim v1 <latitude> is geocentric: 34.3156103 deg gc == 34.4950000 deg WGS84 geodetic -->
+  <latitude unit="DEG">34.3156103</latitude>
+  <longitude unit="DEG">-116.955000</longitude>
+  <!-- Alkali playa elevation ~868 m (2,848 ft) MSL -->
+  <elevation unit="M">868.0</elevation>
+  <!-- CG height = 0.22 m AGL so X500 landing skids start resting cleanly on lakebed -->
+  <altitude unit="M">0.22</altitude>
+
+  <ubody unit="FT/SEC">0.0</ubody>
+  <vbody unit="FT/SEC">0.0</vbody>
+  <wbody unit="FT/SEC">0.0</wbody>
+
+  <phi unit="DEG">0.0</phi>
+  <theta unit="DEG">0.0</theta>
+  <psi unit="DEG">0.0</psi>
+
+  <winddir unit="DEG">0.0</winddir>
+  <vwind unit="KTS">0.0</vwind>
+</initialize>

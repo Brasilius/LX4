@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<initialize name="holybro_x500_flat_lszh">
+  <!-- Fixed deterministic WGS84 launch pose at LSZH (Zurich Airport) -->
+  <latitude unit="DEG" type="GEOD">47.458219</latitude>
+  <longitude unit="DEG">8.555476</longitude>
+  <elevation unit="M">432.0</elevation>
+  <!-- CG height = 0.22 m AGL so landing gear skids start resting cleanly on ground -->
+  <altitude unit="M">0.22</altitude>
+
+  <ubody unit="FT/SEC">0.0</ubody>
+  <vbody unit="FT/SEC">0.0</vbody>
+  <wbody unit="FT/SEC">0.0</wbody>
+
+  <phi unit="DEG">0.0</phi>
+  <theta unit="DEG">0.0</theta>
+  <psi unit="DEG">0.0</psi>
+
+  <winddir unit="DEG">0.0</winddir>
+  <vwind unit="KTS">0.0</vwind>
+</initialize>

@@ -1,0 +1,493 @@
+<?xml version="1.0"?>
+<?xml-stylesheet type="text/xsl" href="http://jsbsim.sourceforge.net/JSBSim.xsl"?>
+<!--
+  Holybro X500 V2 Quadrotor FDM for JSBSim (Deterministic PX4 SITL)
+
+  Reference specs:
+    - Frame: Holybro X500 V2 carbon quad-X (~492 mm diagonal wheelbase, +/-0.174 m arms)
+    - Motors: 4x Holybro 2216 920KV + 1045 propellers
+    - Battery: 4S 5200 mAh LiPo (16.8 V full, 14.8 V nominal)
+    - AUW: 2.00 kg (4.409245 lbs)
+    - PX4 Quad-X motor numbering (Body FRD: +X forward, +Y right, +Z down):
+        Motor 0: Front-Right (+0.174, +0.174), CCW (+yaw reaction)
+        Motor 1: Rear-Left   (-0.174, -0.174), CCW (+yaw reaction)
+        Motor 2: Front-Left  (+0.174, -0.174), CW  (-yaw reaction)
+        Motor 3: Rear-Right  (-0.174, +0.174), CW  (-yaw reaction)
+    - Note: JSBSim structural <location> uses +X aft, +Y right, +Z up.
+-->
+<fdm_config name="holybro_x500" version="2.0" release="PRODUCTION">
+
+  <fileheader>
+    <author>px4-x500-jsbsim</author>
+    <filecreationdate>2026-12-06</filecreationdate>
+    <version>1.0</version>
+    <description>Holybro X500 V2 Quadrotor deterministic JSBSim FDM</description>
+  </fileheader>
+
+  <metrics>
+    <wingarea unit="M2">0.20</wingarea>
+    <wingspan unit="M">0.50</wingspan>
+    <chord unit="M">0.40</chord>
+    <htailarea unit="M2">0.0</htailarea>
+    <htailarm unit="M">0.0</htailarm>
+    <vtailarea unit="M2">0.0</vtailarea>
+    <vtailarm unit="M">0.0</vtailarm>
+    <location name="AERORP" unit="M">
+      <x>0.0</x>
+      <y>0.0</y>
+      <z>0.0</z>
+    </location>
+    <!-- EYEPOINT at CG so accelerations/a-pilot-* equals IMU specific force at Pixhawk 6C -->
+    <location name="EYEPOINT" unit="M">
+      <x>0.0</x>
+      <y>0.0</y>
+      <z>0.0</z>
+    </location>
+    <location name="VRP" unit="M">
+      <x>0.0</x>
+      <y>0.0</y>
+      <z>0.0</z>
+    </location>
+  </metrics>
+
+  <mass_balance>
+    <ixx unit="KG*M2">0.021667</ixx>
+    <iyy unit="KG*M2">0.021667</iyy>
+    <izz unit="KG*M2">0.040000</izz>
+    <ixy unit="KG*M2">0.0</ixy>
+    <ixz unit="KG*M2">0.0</ixz>
+    <iyz unit="KG*M2">0.0</iyz>
+    <emptywt unit="KG">2.00</emptywt>
+    <location name="CG" unit="M">
+      <x>0.0</x>
+      <y>0.0</y>
+      <z>0.0</z>
+    </location>
+  </mass_balance>
+
+  <!-- 4 carbon landing skid contact points (0.22 m below CG, critically damped) -->
+  <ground_reactions>
+    <contact type="BOGEY" name="SKID_FR">
+      <location unit="M">
+        <x>-0.14</x>
+        <y>0.16</y>
+        <z>-0.22</z>
+      </location>
+      <static_friction>0.85</static_friction>
+      <dynamic_friction>0.65</dynamic_friction>
+      <rolling_friction>0.50</rolling_friction>
+      <spring_coeff unit="LBS/FT">45.0</spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC">15.0</damping_coeff>
+      <max_steer unit="DEG">0.0</max_steer>
+      <brake_group>NONE</brake_group>
+      <retractable>0</retractable>
+    </contact>
+
+    <contact type="BOGEY" name="SKID_FL">
+      <location unit="M">
+        <x>-0.14</x>
+        <y>-0.16</y>
+        <z>-0.22</z>
+      </location>
+      <static_friction>0.85</static_friction>
+      <dynamic_friction>0.65</dynamic_friction>
+      <rolling_friction>0.50</rolling_friction>
+      <spring_coeff unit="LBS/FT">45.0</spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC">15.0</damping_coeff>
+      <max_steer unit="DEG">0.0</max_steer>
+      <brake_group>NONE</brake_group>
+      <retractable>0</retractable>
+    </contact>
+
+    <contact type="BOGEY" name="SKID_RR">
+      <location unit="M">
+        <x>0.14</x>
+        <y>0.16</y>
+        <z>-0.22</z>
+      </location>
+      <static_friction>0.85</static_friction>
+      <dynamic_friction>0.65</dynamic_friction>
+      <rolling_friction>0.50</rolling_friction>
+      <spring_coeff unit="LBS/FT">45.0</spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC">15.0</damping_coeff>
+      <max_steer unit="DEG">0.0</max_steer>
+      <brake_group>NONE</brake_group>
+      <retractable>0</retractable>
+    </contact>
+
+    <contact type="BOGEY" name="SKID_RL">
+      <location unit="M">
+        <x>0.14</x>
+        <y>-0.16</y>
+        <z>-0.22</z>
+      </location>
+      <static_friction>0.85</static_friction>
+      <dynamic_friction>0.65</dynamic_friction>
+      <rolling_friction>0.50</rolling_friction>
+      <spring_coeff unit="LBS/FT">45.0</spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC">15.0</damping_coeff>
+      <max_steer unit="DEG">0.0</max_steer>
+      <brake_group>NONE</brake_group>
+      <retractable>0</retractable>
+    </contact>
+  </ground_reactions>
+
+  <!-- Propulsion & 4S Battery Model (2216 920KV + 1045 props) -->
+  <system name="x500_propulsion">
+    <property value="0.0">fcs/x500-motor-cmd-0</property>
+    <property value="0.0">fcs/x500-motor-cmd-1</property>
+    <property value="0.0">fcs/x500-motor-cmd-2</property>
+    <property value="0.0">fcs/x500-motor-cmd-3</property>
+    <property value="1.0">propulsion/x500/thrust-scale</property>
+    <property value="0.0">propulsion/x500/battery-init-used-frac</property>
+
+    <channel name="MotorsAndBattery">
+      <!-- First-order ESC/motor lag: tau = 0.020 s (c1 = 50 rad/s) -->
+      <lag_filter name="propulsion/x500/motor0-norm">
+        <input>fcs/x500-motor-cmd-0</input>
+        <c1>50.0</c1>
+        <clipto>
+          <min>0.0</min>
+          <max>1.0</max>
+        </clipto>
+      </lag_filter>
+      <lag_filter name="propulsion/x500/motor1-norm">
+        <input>fcs/x500-motor-cmd-1</input>
+        <c1>50.0</c1>
+        <clipto>
+          <min>0.0</min>
+          <max>1.0</max>
+        </clipto>
+      </lag_filter>
+      <lag_filter name="propulsion/x500/motor2-norm">
+        <input>fcs/x500-motor-cmd-2</input>
+        <c1>50.0</c1>
+        <clipto>
+          <min>0.0</min>
+          <max>1.0</max>
+        </clipto>
+      </lag_filter>
+      <lag_filter name="propulsion/x500/motor3-norm">
+        <input>fcs/x500-motor-cmd-3</input>
+        <c1>50.0</c1>
+        <clipto>
+          <min>0.0</min>
+          <max>1.0</max>
+        </clipto>
+      </lag_filter>
+
+      <!-- Rotor RPM telemetry (max 9549 RPM = 1000 rad/s) -->
+      <pure_gain name="propulsion/x500/motor0-rpm">
+        <input>propulsion/x500/motor0-norm</input>
+        <gain>9549.2965855</gain>
+      </pure_gain>
+      <pure_gain name="propulsion/x500/motor1-rpm">
+        <input>propulsion/x500/motor1-norm</input>
+        <gain>9549.2965855</gain>
+      </pure_gain>
+      <pure_gain name="propulsion/x500/motor2-rpm">
+        <input>propulsion/x500/motor2-norm</input>
+        <gain>9549.2965855</gain>
+      </pure_gain>
+      <pure_gain name="propulsion/x500/motor3-rpm">
+        <input>propulsion/x500/motor3-norm</input>
+        <gain>9549.2965855</gain>
+      </pure_gain>
+
+      <!-- Air density scaling relative to sea-level ISA (0.0023769 slug/ft^3) -->
+      <fcs_function name="propulsion/x500/rho-ratio">
+        <function>
+          <quotient>
+            <property>atmosphere/rho-slugs_ft3</property>
+            <value>0.0023768924</value>
+          </quotient>
+        </function>
+      </fcs_function>
+
+      <!-- Quadratic thrust per motor (T_max = 3.2768 lbf = 14.576 N -> hover at ~0.58) -->
+      <fcs_function name="external_reactions/motor0_thrust/magnitude">
+        <function>
+          <product>
+            <value>3.2768</value>
+            <property>propulsion/x500/thrust-scale</property>
+            <property>propulsion/x500/rho-ratio</property>
+            <property>propulsion/x500/motor0-norm</property>
+            <property>propulsion/x500/motor0-norm</property>
+          </product>
+        </function>
+      </fcs_function>
+
+      <fcs_function name="external_reactions/motor1_thrust/magnitude">
+        <function>
+          <product>
+            <value>3.2768</value>
+            <property>propulsion/x500/thrust-scale</property>
+            <property>propulsion/x500/rho-ratio</property>
+            <property>propulsion/x500/motor1-norm</property>
+            <property>propulsion/x500/motor1-norm</property>
+          </product>
+        </function>
+      </fcs_function>
+
+      <fcs_function name="external_reactions/motor2_thrust/magnitude">
+        <function>
+          <product>
+            <value>3.2768</value>
+            <property>propulsion/x500/thrust-scale</property>
+            <property>propulsion/x500/rho-ratio</property>
+            <property>propulsion/x500/motor2-norm</property>
+            <property>propulsion/x500/motor2-norm</property>
+          </product>
+        </function>
+      </fcs_function>
+
+      <fcs_function name="external_reactions/motor3_thrust/magnitude">
+        <function>
+          <product>
+            <value>3.2768</value>
+            <property>propulsion/x500/thrust-scale</property>
+            <property>propulsion/x500/rho-ratio</property>
+            <property>propulsion/x500/motor3-norm</property>
+            <property>propulsion/x500/motor3-norm</property>
+          </product>
+        </function>
+      </fcs_function>
+
+      <!-- Net yaw reaction torque in BODY FRD (+Z down): Km = 0.05 m = 0.164042 ft -->
+      <!-- Motors 0,1 are CCW (+yaw reaction); Motors 2,3 are CW (-yaw reaction) -->
+      <fcs_function name="external_reactions/rotor_yaw_torque/magnitude-lbsft">
+        <function>
+          <product>
+            <value>0.1640419948</value>
+            <sum>
+              <property>external_reactions/motor0_thrust/magnitude</property>
+              <property>external_reactions/motor1_thrust/magnitude</property>
+              <product>
+                <value>-1.0</value>
+                <property>external_reactions/motor2_thrust/magnitude</property>
+              </product>
+              <product>
+                <value>-1.0</value>
+                <property>external_reactions/motor3_thrust/magnitude</property>
+              </product>
+            </sum>
+          </product>
+        </function>
+      </fcs_function>
+
+      <!-- 4S 5200 mAh LiPo Current & State-of-Charge Model -->
+      <fcs_function name="propulsion/x500/battery-current-a">
+        <function>
+          <sum>
+            <value>0.5</value> <!-- Avionics (Pixhawk 6C + GPS + telemetry) -->
+            <product>
+              <value>18.0</value>
+              <sum>
+                <pow><property>propulsion/x500/motor0-norm</property><value>3.0</value></pow>
+                <pow><property>propulsion/x500/motor1-norm</property><value>3.0</value></pow>
+                <pow><property>propulsion/x500/motor2-norm</property><value>3.0</value></pow>
+                <pow><property>propulsion/x500/motor3-norm</property><value>3.0</value></pow>
+              </sum>
+            </product>
+          </sum>
+        </function>
+      </fcs_function>
+
+      <!-- Used charge fraction: integral(I / (5.2 Ah * 3600 s/h)) -->
+      <integrator name="propulsion/x500/battery-used-frac">
+        <input>propulsion/x500/battery-current-a</input>
+        <c1>0.0000534188034</c1>
+        <clipto>
+          <min>0.0</min>
+          <max>1.0</max>
+        </clipto>
+      </integrator>
+
+      <fcs_function name="propulsion/x500/battery-soc">
+        <function>
+          <max>
+            <value>0.0</value>
+            <difference>
+              <value>1.0</value>
+              <sum>
+                <property>propulsion/x500/battery-init-used-frac</property>
+                <property>propulsion/x500/battery-used-frac</property>
+              </sum>
+            </difference>
+          </max>
+        </function>
+      </fcs_function>
+
+      <!-- Terminal voltage: V_oc(soc) - I * R_int (R_int = 0.025 ohm) -->
+      <fcs_function name="propulsion/x500/battery-voltage-v">
+        <function>
+          <difference>
+            <sum>
+              <value>13.2</value>
+              <product>
+                <value>3.6</value>
+                <property>propulsion/x500/battery-soc</property>
+              </product>
+            </sum>
+            <product>
+              <value>0.025</value>
+              <property>propulsion/x500/battery-current-a</property>
+            </product>
+          </difference>
+        </function>
+      </fcs_function>
+    </channel>
+  </system>
+
+  <propulsion/>
+  <flight_control name="x500_fcs"/>
+
+  <!-- 4 motor thrust vectors + net yaw reaction torque in BODY FRD frame -->
+  <external_reactions>
+    <!-- Motor 0: Front-Right (+0.174 FRD X -> -0.174 structural X, +0.174 Y) -->
+    <force name="motor0_thrust" frame="BODY">
+      <location unit="M">
+        <x>-0.174</x>
+        <y>0.174</y>
+        <z>0.04</z>
+      </location>
+      <direction>
+        <x>0.0</x>
+        <y>0.0</y>
+        <z>-1.0</z>
+      </direction>
+    </force>
+
+    <!-- Motor 1: Rear-Left (-0.174 FRD X -> +0.174 structural X, -0.174 Y) -->
+    <force name="motor1_thrust" frame="BODY">
+      <location unit="M">
+        <x>0.174</x>
+        <y>-0.174</y>
+        <z>0.04</z>
+      </location>
+      <direction>
+        <x>0.0</x>
+        <y>0.0</y>
+        <z>-1.0</z>
+      </direction>
+    </force>
+
+    <!-- Motor 2: Front-Left (+0.174 FRD X -> -0.174 structural X, -0.174 Y) -->
+    <force name="motor2_thrust" frame="BODY">
+      <location unit="M">
+        <x>-0.174</x>
+        <y>-0.174</y>
+        <z>0.04</z>
+      </location>
+      <direction>
+        <x>0.0</x>
+        <y>0.0</y>
+        <z>-1.0</z>
+      </direction>
+    </force>
+
+    <!-- Motor 3: Rear-Right (-0.174 FRD X -> +0.174 structural X, +0.174 Y) -->
+    <force name="motor3_thrust" frame="BODY">
+      <location unit="M">
+        <x>0.174</x>
+        <y>0.174</y>
+        <z>0.04</z>
+      </location>
+      <direction>
+        <x>0.0</x>
+        <y>0.0</y>
+        <z>-1.0</z>
+      </direction>
+    </force>
+
+    <!-- Net rotor yaw reaction moment around Body +Z (down) -->
+    <moment name="rotor_yaw_torque" frame="BODY">
+      <direction>
+        <x>0.0</x>
+        <y>0.0</y>
+        <z>1.0</z>
+      </direction>
+    </moment>
+  </external_reactions>
+
+  <!-- Aerodynamics: body bluff drag + linear rotor H-force drag (EKF2_MCOEF=0.12) + angular damping -->
+  <aerodynamics>
+    <axis name="X">
+      <function name="aero/force/x_drag">
+        <description>Body + linear rotor drag along Body X (lbf)</description>
+        <sum>
+          <!-- Linear rotor drag: -m * MCOEF * u_mps -> -0.01645 lbf/(ft/s) * u_aero_fps -->
+          <product>
+            <value>-0.01645</value>
+            <property>velocities/u-aero-fps</property>
+          </product>
+          <!-- Quadratic fuselage drag: -0.5 * rho * CdA_x(0.646 ft^2) * u * |u| -->
+          <product>
+            <value>-0.323</value>
+            <property>atmosphere/rho-slugs_ft3</property>
+            <property>velocities/u-aero-fps</property>
+            <abs><property>velocities/u-aero-fps</property></abs>
+          </product>
+        </sum>
+      </function>
+    </axis>
+
+    <axis name="Y">
+      <function name="aero/force/y_drag">
+        <description>Body + linear rotor drag along Body Y (lbf)</description>
+        <sum>
+          <product>
+            <value>-0.01645</value>
+            <property>velocities/v-aero-fps</property>
+          </product>
+          <product>
+            <value>-0.323</value>
+            <property>atmosphere/rho-slugs_ft3</property>
+            <property>velocities/v-aero-fps</property>
+            <abs><property>velocities/v-aero-fps</property></abs>
+          </product>
+        </sum>
+      </function>
+    </axis>
+
+    <axis name="Z">
+      <function name="aero/force/z_drag">
+        <description>Vertical bluff drag along Body Z (lbf)</description>
+        <product>
+          <value>-0.646</value>
+          <property>atmosphere/rho-slugs_ft3</property>
+          <property>velocities/w-aero-fps</property>
+          <abs><property>velocities/w-aero-fps</property></abs>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="ROLL">
+      <function name="aero/moment/roll_damp">
+        <product>
+          <value>-0.004</value>
+          <property>velocities/p-aero-rad_sec</property>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="PITCH">
+      <function name="aero/moment/pitch_damp">
+        <product>
+          <value>-0.004</value>
+          <property>velocities/q-aero-rad_sec</property>
+        </product>
+      </function>
+    </axis>
+
+    <axis name="YAW">
+      <function name="aero/moment/yaw_damp">
+        <product>
+          <value>-0.006</value>
+          <property>velocities/r-aero-rad_sec</property>
+        </product>
+      </function>
+    </axis>
+  </aerodynamics>
+
+</fdm_config>

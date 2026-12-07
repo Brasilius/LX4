@@ -1,0 +1,23 @@
+services:
+  sim:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        JSBSIM_VERSION: ${JSBSIM_VERSION:-v1.2.1}
+    image: lx4-x500-jsbsim:ubuntu22.04
+    container_name: lx4-x500-jsbsim
+    stdin_open: true
+    tty: true
+    network_mode: host
+    environment:
+      - DISPLAY=${DISPLAY:-}
+      - WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-}
+      - XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/tmp}
+      - QT_X11_NO_MITSHM=1
+      - PX4_DIR=/workspace/LX4
+      - SIM_DIR=/workspace/LX4/sim/x500-jsbsim
+    volumes:
+      - ../../..:/workspace/LX4
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+    working_dir: /workspace/LX4/sim/x500-jsbsim

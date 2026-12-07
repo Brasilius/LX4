@@ -1,0 +1,10 @@
+build/
+out/
+*.ulg
+*.ulg.gz
+*.fgfdm
+*.csv
+!results/**/*.csv
+__pycache__/
+*.pyc
+.DS_Store

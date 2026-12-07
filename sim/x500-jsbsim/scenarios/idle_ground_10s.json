@@ -1,0 +1,6 @@
+{
+  "name": "x500_idle_ground_10s",
+  "duration_s": 10.0,
+  "rc_enabled": false,
+  "events": []
+}

@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<PropertyList>
+  <sim>
+    <description>Holybro X500 V2 Quadrotor (JSBSim Viewer)</description>
+    <author>px4-x500-jsbsim</author>
+    <flight-model>null</flight-model>
+
+    <model>
+      <path>Aircraft/holybro_x500/Models/holybro_x500.xml</path>
+    </model>
+
+    <chase-distance-m type="double">-3.0</chase-distance-m>
+
+    <view n="0">
+      <name>Chase View Close</name>
+      <type>lookat</type>
+      <internal archive="y">false</internal>
+      <config>
+        <from-model type="bool">false</from-model>
+        <from-model-idx type="int">0</from-model-idx>
+        <eye-lat-deg-path>/position/latitude-deg</eye-lat-deg-path>
+        <eye-lon-deg-path>/position/longitude-deg</eye-lon-deg-path>
+        <eye-alt-ft-path>/position/altitude-ft</eye-alt-ft-path>
+        <eye-heading-deg-path>/orientation/heading-deg</eye-heading-deg-path>
+        <at-model type="bool">true</at-model>
+        <at-model-idx type="int">0</at-model-idx>
+        <ground-level-nearplane-m type="double">0.1</ground-level-nearplane-m>
+        <default-field-of-view-deg type="double">55.0</default-field-of-view-deg>
+        <x-offset-m type="double">0.0</x-offset-m>
+        <y-offset-m type="double">0.8</y-offset-m>
+        <z-offset-m type="double">-2.5</z-offset-m>
+      </config>
+    </view>
+
+    <sound>
+      <audible>false</audible>
+    </sound>
+  </sim>
+</PropertyList>

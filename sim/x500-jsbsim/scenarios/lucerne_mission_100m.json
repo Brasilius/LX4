@@ -1,0 +1,9 @@
+{
+  "name": "lucerne_dry_lake_100m_mission",
+  "duration_s": 120.0,
+  "rc_enabled": false,
+  "events": [
+    { "at_s": 7.0, "type": "arm", "force": false },
+    { "at_s": 7.4, "type": "set_mode", "main_mode": 4, "sub_mode": 4 }
+  ]
+}

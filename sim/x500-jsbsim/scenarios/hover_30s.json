@@ -1,0 +1,12 @@
+{
+  "name": "x500_hover_30s",
+  "duration_s": 40.0,
+  "rc_enabled": false,
+  "events": [
+    { "at_s": 8.0, "type": "takeoff", "altitude_m": 10.0 },
+    { "at_s": 8.2, "type": "arm", "force": false },
+    { "at_s": 18.0, "type": "wind", "north_mps": 3.0, "east_mps": 0.0, "down_mps": 0.0 },
+    { "at_s": 24.0, "type": "wind", "north_mps": 0.0, "east_mps": 0.0, "down_mps": 0.0 },
+    { "at_s": 28.0, "type": "land" }
+  ]
+}

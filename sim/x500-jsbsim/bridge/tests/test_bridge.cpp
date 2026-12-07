@@ -1,0 +1,92 @@
+#include "deterministic_rng.hpp"
+#include "fg_net_fdm.hpp"
+#include "sensor_model.hpp"
+
+#include <arpa/inet.h>
+#include <cmath>
+#include <cstring>
+#include <iostream>
+
+#define CHECK(cond)                                                                             \
+	do {                                                                                    \
+		if (!(cond)) {                                                                  \
+			std::cerr << "FAIL (" << __FILE__ << ":" << __LINE__ << "): " #cond "\n"; \
+			return 1;                                                               \
+		}                                                                               \
+	} while (0)
+
+int main() {
+	// 1. RNG bit-exact repeatability and channel independence
+	{
+		x500sim::DeterministicRng a1(12345ULL, x500sim::RngChannel::Accel);
+		x500sim::DeterministicRng a2(12345ULL, x500sim::RngChannel::Accel);
+		x500sim::DeterministicRng g1(12345ULL, x500sim::RngChannel::Gyro);
+
+		int same_as_gyro = 0;
+		for (int i = 0; i < 1000; ++i) {
+			const double v1 = a1.normal(0.0, 1.0);
+			const double v2 = a2.normal(0.0, 1.0);
+			const double vg = g1.normal(0.0, 1.0);
+			CHECK(std::memcmp(&v1, &v2, sizeof(double)) == 0);
+			if (v1 == vg) ++same_as_gyro;
+		}
+		CHECK(same_as_gyro == 0);
+	}
+
+	// 2. Quaternion & NED->Body rotation sanity (90 deg yaw east)
+	{
+		constexpr double kHalfPi = 3.14159265358979323846 * 0.5;
+		const auto q = x500sim::eulerToQuat(0.0, 0.0, kHalfPi);
+		const auto v_body = x500sim::rotateNedToBody(q, {1.0, 0.0, 0.0});
+		// Facing East (+Y_ned), North (+X_ned) is to the vehicle's left (-Y_body)
+		CHECK(std::fabs(v_body[0] - 0.0) < 1e-12);
+		CHECK(std::fabs(v_body[1] - (-1.0)) < 1e-12);
+		CHECK(std::fabs(v_body[2] - 0.0) < 1e-12);
+	}
+
+	// 3. Sensor model determinism & noise-off invariance
+	{
+		x500sim::TrueVehicleState truth{};
+		x500sim::SensorNoiseConfig cfg_on{};
+		cfg_on.enabled = true;
+		x500sim::DeterministicSensorModel m1(42ULL, cfg_on);
+		x500sim::DeterministicSensorModel m2(42ULL, cfg_on);
+
+		for (uint64_t k = 0; k < 200; ++k) {
+			const auto s1 = m1.sampleImuBaroMag(k * 4000, truth, true, true);
+			const auto s2 = m2.sampleImuBaroMag(k * 4000, truth, true, true);
+			CHECK(std::memcmp(&s1, &s2, sizeof(s1)) == 0);
+			const auto g1 = m1.sampleGnss(k * 100000, 0.1, truth);
+			const auto g2 = m2.sampleGnss(k * 100000, 0.1, truth);
+			CHECK(std::memcmp(&g1, &g2, sizeof(g1)) == 0);
+		}
+
+		x500sim::SensorNoiseConfig cfg_off{};
+		cfg_off.enabled = false;
+		x500sim::DeterministicSensorModel n1(1ULL, cfg_off);
+		x500sim::DeterministicSensorModel n2(999ULL, cfg_off);
+		const auto z1 = n1.sampleImuBaroMag(4000, truth, true, true);
+		const auto z2 = n2.sampleImuBaroMag(4000, truth, true, true);
+		CHECK(std::memcmp(&z1, &z2, sizeof(z1)) == 0);
+		CHECK(std::fabs(z1.zacc - (-9.80665f)) < 0.01f);
+	}
+
+	// 4. FGNetFDM v24 big-endian wire format check
+	{
+		x500sim::FGNetFDM fg{};
+		fg.version = 24;
+		fg.altitude = 432.5;
+		fg.num_engines = 4;
+		fg.rpm[0] = 5500.0f;
+
+		const auto wire = x500sim::encodeFGNetFDM(fg);
+		CHECK(wire.size() == 408);
+
+		uint32_t version_be = 0;
+		std::memcpy(&version_be, wire.data(), 4);
+		CHECK(ntohl(version_be) == 24);
+	}
+
+	std::cout << "ALL BRIDGE UNIT TESTS PASSED\n";
+	return 0;
+}
